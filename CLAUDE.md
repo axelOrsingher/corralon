@@ -40,7 +40,7 @@ Principio central: **todo saldo es la suma de movimientos**. Nunca guardar "stoc
 ## Reglas de negocio (obligatorias)
 
 - Flujo de comprobantes: **presupuesto → (pedido) → remito / factura → nota de crédito**. Un presupuesto se convierte en factura sin re-tipear nada.
-- Factura A a responsables inscriptos, B a consumidor final/monotributo. La letra la decide la condición de IVA del cliente, no el vendedor.
+- Factura A a responsables inscriptos, B a consumidor final y exentos. A monotributistas: A o B según la configuración de la empresa (`company.monotax_invoice_letter`, por defecto A por RG 5003/2021; **a confirmar** con el contador del cliente). La letra la decide la condición de IVA del cliente, no el vendedor.
 - Numeración de facturas: la manda ARCA (último autorizado + 1). Nunca numerar a mano.
 - Una factura sin CAE no existe para el cliente: si ARCA no responde, queda en estado `pendiente_cae` y se reintenta. El remito sí se puede emitir sin internet.
 - Anular una factura = nota de crédito. Nunca borrar comprobantes autorizados.

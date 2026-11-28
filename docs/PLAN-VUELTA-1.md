@@ -2,7 +2,9 @@
 
 Objetivo: demo navegable y funcional del MVP ("Resumen del MVP" en `FEATURES.md`) con datos mock de un corralón de Tandil e importación de datos reales por Excel/CSV.
 
-**Estado: esperando OK de Axel para empezar a delegar.**
+**Estado: aprobado por Axel el 2026-11-28. En ejecución.** Las tareas terminadas y commiteadas se marcan con ✅ en su número; quien retome la orquestación sigue desde la primera sin marcar.
+
+Letra a monotributistas: configurable por empresa (`DECISIONES.md` 19). T03 recibe la configuración en la función de letra; T06 suma una pantalla mínima de configuración de empresa en admin para cambiarla.
 
 ## Cómo se ejecuta
 

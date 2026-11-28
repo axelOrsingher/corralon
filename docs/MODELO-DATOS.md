@@ -5,7 +5,8 @@ Regla de oro: los saldos (stock, cuenta corriente, acopio pendiente) **se calcul
 Los nombres de tablas, columnas y valores de enums van en inglés (ver `CLAUDE.md`). Al final hay un glosario español → inglés.
 
 ```
-company                  id, legal_name, tax_id (CUIT), vat_condition, arca_point_of_sale, cert_ref
+company                  id, legal_name, tax_id (CUIT), vat_condition, arca_point_of_sale, cert_ref,
+                         monotax_invoice_letter (A|B, default A)
 users                    id, name, email, password_hash, role (admin|counter|warehouse), active
 
 categories               id, name, parent_id

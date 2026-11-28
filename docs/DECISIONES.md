@@ -25,6 +25,4 @@ Decisiones tomadas donde los docs eran ambiguos. Todas son revisables; las marca
 | 17 | Saldos iniciales | El importador carga saldo de cuenta corriente, stock y acopios pendientes como movimientos de apertura (`opening`). | La migración desde Ábaco necesita los tres (`ROADMAP.md`). |
 | 18 | ARCA real | Cliente propio y mínimo de WSAA + WSFE (SOAP por `fetch`, firma CMS en el servidor), detrás de `InvoiceAuthorizer`, apagado por `ARCA_MODE=mock`. Se evalúa `arca-sdk` cuando haya certificado. | Sin certificado no se puede probar una librería externa; el cliente propio se testea con respuestas grabadas. |
 
-## Pendiente de confirmar antes de implementar
-
-- **Letra de factura a monotributistas.** `CLAUDE.md` dice B, pero desde la RG 5003/2021 un responsable inscripto le emite **Factura A** al monotributista. Hay que validarlo con el contador del cliente. La regla vive en una sola función.
+| 19 | Letra de factura a monotributistas | Configurable: `company.monotax_invoice_letter` (`A` \| `B`), por defecto `A`, editable por el admin. La función que decide la letra recibe ese valor. **[cliente]** | Desde la RG 5003/2021 un responsable inscripto le emite Factura A al monotributista, pero el borrador original decía B; se deja el switch hasta validarlo con el contador del cliente. |
