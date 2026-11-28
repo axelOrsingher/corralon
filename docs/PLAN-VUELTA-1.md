@@ -32,8 +32,8 @@ scripts/seed/                 mock data
 | # | Tarea | Terminado cuando |
 |---|---|---|
 | T01 ✅ | **Scaffold.** Next.js (App Router, TS estricto), Tailwind, shadcn/ui, ESLint, Vitest, `docker-compose.yml` con Postgres, Drizzle + scripts (`db:migrate`, `db:seed`, `db:reset`), `.env.example`, `src/i18n/es.ts`. | `pnpm lint`, `typecheck`, `test` y `build` pasan; `docker compose up -d` + `pnpm db:migrate` anda; la home renderiza. |
-| T02 | **Schema y migraciones.** Todas las tablas de `MODELO-DATOS.md` y las tres views de saldos. Helper de tests con PGlite. | La migración aplica de cero en Postgres y en PGlite; tests muestran que cada view es la suma de sus movimientos. |
-| T03 | **Lógica de dominio pura.** Plata con decimales, cálculo de ítem / neto / IVA / total, letra según condición de IVA, transiciones de estado de un comprobante. **∥** | Tests cubren redondeos, alícuotas 21 % y 10,5 %, bonificación por ítem, letra por cada condición de IVA y transiciones inválidas. |
+| T02 ✅ | **Schema y migraciones.** Todas las tablas de `MODELO-DATOS.md` y las tres views de saldos. Helper de tests con PGlite. | La migración aplica de cero en Postgres y en PGlite; tests muestran que cada view es la suma de sus movimientos. |
+| T03 ✅ | **Lógica de dominio pura.** Plata con decimales, cálculo de ítem / neto / IVA / total, letra según condición de IVA, transiciones de estado de un comprobante. **∥** | Tests cubren redondeos, alícuotas 21 % y 10,5 %, bonificación por ítem, letra por cada condición de IVA y transiciones inválidas. |
 | T04 | **Login y roles.** Login con email y contraseña, sesión en cookie, protección de rutas por rol, layout con navegación por rol. | Cada rol entra solo a sus rutas (admin a todas); sin sesión redirige al login; test de la regla de acceso. |
 
 ## Bloque 1 — Artículos, precios e importación

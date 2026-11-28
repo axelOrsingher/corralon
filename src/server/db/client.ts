@@ -12,6 +12,7 @@ function createDatabase() {
   return drizzle(pool, { schema });
 }
 
+// Services should depend on `Db` from ./types (works for this, PGlite and transactions).
 // Reuse one pool across hot reloads in development.
 const globalForDb = globalThis as unknown as { corralonDb?: Database };
 

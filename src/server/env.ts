@@ -8,3 +8,17 @@ export function getDatabaseUrl(): string {
   }
   return url;
 }
+
+const LOCAL_DATABASE_HOSTS = ["localhost", "127.0.0.1"];
+
+/**
+ * True when the connection string points at this machine. Destructive scripts (`db:reset`)
+ * only run against a local database. An unparseable URL is not local.
+ */
+export function isLocalDatabaseUrl(url: string): boolean {
+  try {
+    return LOCAL_DATABASE_HOSTS.includes(new URL(url).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}

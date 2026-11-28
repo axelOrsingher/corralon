@@ -31,6 +31,7 @@ documents                id, type (quote|order|delivery_note|invoice|credit_note
                          origin_id (documento del que sale), is_stockpile (bool)
 document_items           id, document_id, article_id, description, quantity, unit_id,
                          unit_price, discount_pct, vat_rate, subtotal
+document_sequences       type, letter, point_of_sale (PK compuesta), last_number
 
 stock_movements          id, article_id, quantity (+/-), document_id,
                          reason (delivery_note|purchase|adjustment|return|opening), created_at
@@ -43,12 +44,31 @@ payment_applications     id, receipt_id (documents.id), document_id, amount
 audit_log                id, user_id, entity, entity_id, action, data (jsonb), created_at
 ```
 
-Views:
-- `current_stock` = suma(`stock_movements`) por artículo
-- `account_balances` = suma(`account_movements`) por cliente
-- `pending_stockpile` = suma(`stockpile_movements`) por cliente y artículo
+Implementado en `src/server/db/schema/` (Drizzle); la migración `src/server/db/migrations/0000_init.sql` se genera con `pnpm db:generate`, más un bloque de SQL a mano al final (los triggers de solo-inserción, que Drizzle no modela). Todas las tablas tienen además `created_at`. Los enums de Postgres se arman con las tuplas de `src/domain/types.ts`: los literales se definen en un solo lugar.
 
-Tipos: importes `numeric(14,2)`, cantidades `numeric(14,3)`, porcentajes `numeric(6,2)`. Precios y costos se guardan **sin IVA**.
+Views (reales en Postgres, tipadas en Drizzle con `pgView`):
+- `current_stock (article_id, quantity)` = suma(`stock_movements`) por artículo. Una fila por artículo; `0.000` si no tiene movimientos.
+- `account_balances (customer_id, balance)` = suma(`account_movements`) por cliente. Una fila por cliente; `0.00` si no tiene movimientos. Positivo = el cliente debe.
+- `pending_stockpile (customer_id, article_id, quantity)` = suma(`stockpile_movements`) por cliente y artículo. Solo pares con algún movimiento: sin movimientos no hay fila; entregado por completo queda en `0.000`.
+
+Las tablas de movimientos (`stock_movements`, `account_movements`, `stockpile_movements`) son **solo-inserción y la base lo impone**: un trigger `BEFORE UPDATE OR DELETE` en cada una (`<tabla>_append_only`) levanta una excepción (`DECISIONES.md` 27). Un error se corrige con un movimiento compensatorio. Un movimiento nunca es cero. `document_id` null = movimiento sin comprobante (saldo inicial, ajuste).
+
+`document_sequences` es el contador de la numeración interna (presupuestos, remitos, recibos; `DECISIONES.md` 11 y 23). Es el único número que se pisa: un contador no es un saldo. Se incrementa bloqueando la fila con `SELECT ... FOR UPDATE`. Facturas y notas de crédito no lo usan: las numera el autorizador.
+
+`documents`: único por `(type, letter, point_of_sale, number)` cuando `number` no es null (borradores y facturas `pending_cae` no tienen número). `customer_id` es obligatorio (`DECISIONES.md` 25).
+
+Restricciones CHECK (`DECISIONES.md` 32):
+- `documents`: si `status = authorized` tiene `cae` y `number`; `letter` es A o B para `invoice` / `credit_note` / `debit_note` y X para los demás tipos.
+- `document_items`: `quantity > 0`, `unit_price >= 0`, `discount_pct` entre 0 y 100.
+- `payments.amount > 0`, `payment_applications.amount > 0`, `document_sequences.last_number >= 0`.
+- `stock_movements.quantity`, `account_movements.amount`, `stockpile_movements.quantity` distintos de 0.
+- `categories.parent_id <> id`.
+
+`users.email` es único sin distinguir mayúsculas (índice único sobre `lower(email)`).
+
+`prices`: una fila por (artículo, lista, `valid_from`); el vigente es el de `valid_from` más reciente que no esté en el futuro (`valid_from <= now()`); una fila con fecha futura es un precio programado (`DECISIONES.md` 26).
+
+Tipos: importes `numeric(14,2)`, cantidades `numeric(14,3)`, porcentajes `numeric(6,2)`. Precios y costos se guardan **sin IVA**. En TypeScript los `numeric` son `string`.
 
 ## Acopio: unidades vs. pesos (a confirmar con el cliente)
 

@@ -1,19 +1,15 @@
 import "dotenv/config";
 
-import path from "node:path";
-
 import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { Pool } from "pg";
 
+import { runMigrations } from "../../src/server/db/migrate";
 import { getDatabaseUrl } from "../../src/server/env";
 
 async function main() {
   const pool = new Pool({ connectionString: getDatabaseUrl() });
   try {
-    await migrate(drizzle(pool), {
-      migrationsFolder: path.resolve("src/server/db/migrations"),
-    });
+    await runMigrations(drizzle(pool));
     console.log("Migrations applied.");
   } finally {
     await pool.end();

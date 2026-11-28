@@ -1,0 +1,175 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  boolean,
+  check,
+  date,
+  index,
+  integer,
+  pgTable,
+  primaryKey,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+
+import { FISCAL_DOCUMENT_TYPES } from "../../../domain/types";
+
+import { articles, units } from "./catalog";
+import { createdAt, id, money, percentage, quantity } from "./columns";
+import { users } from "./company";
+import { customers } from "./customers";
+import { documentLetter, documentStatus, documentType, paymentMethod } from "./enums";
+
+/** `'invoice', 'credit_note', 'debit_note'`, inlined in CHECK constraints (no bind params there). */
+const fiscalTypesSql = sql.raw(FISCAL_DOCUMENT_TYPES.map((type) => `'${type}'`).join(", "));
+
+export const documents = pgTable(
+  "documents",
+  {
+    id: id(),
+    type: documentType("type").notNull(),
+    letter: documentLetter("letter").notNull(),
+    pointOfSale: integer("point_of_sale").notNull(),
+    /**
+     * Null until the document is numbered: drafts, and invoices waiting for the authorizer
+     * (pending_cae). Fiscal numbers come from the authorizer, internal ones from
+     * document_sequences.
+     */
+    number: integer("number"),
+    /** Business date, set by the service (not by the DB clock, which runs in UTC). */
+    date: date("date", { mode: "string" }).notNull(),
+    customerId: integer("customer_id")
+      .notNull()
+      .references(() => customers.id),
+    /** User who created the document. Voiding is recorded in audit_log. */
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    status: documentStatus("status").notNull().default("draft"),
+    cae: text("cae"),
+    caeDueDate: date("cae_due_date", { mode: "string" }),
+    netAmount: money("net_amount").notNull().default("0.00"),
+    vatAmount: money("vat_amount").notNull().default("0.00"),
+    total: money("total").notNull().default("0.00"),
+    /** Document this one was created from (quote -> invoice, invoice -> credit note...). */
+    originId: integer("origin_id").references((): AnyPgColumn => documents.id),
+    isStockpile: boolean("is_stockpile").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("documents_number_unique")
+      .on(t.type, t.letter, t.pointOfSale, t.number)
+      .where(sql`${t.number} is not null`),
+    index("documents_customer_date_idx").on(t.customerId, t.date),
+    index("documents_type_date_idx").on(t.type, t.date),
+    index("documents_date_idx").on(t.date),
+    index("documents_status_idx").on(t.status),
+    index("documents_origin_id_idx").on(t.originId),
+    index("documents_user_id_idx").on(t.userId),
+    // An authorized document always has its CAE and its number.
+    check(
+      "documents_authorized_has_cae",
+      sql`${t.status} <> 'authorized' or (${t.cae} is not null and ${t.number} is not null)`,
+    ),
+    // Fiscal documents are A or B; internal ones are X.
+    check(
+      "documents_letter_matches_type",
+      sql`(${t.type} in (${fiscalTypesSql}) and ${t.letter} in ('A', 'B')) or (${t.type} not in (${fiscalTypesSql}) and ${t.letter} = 'X')`,
+    ),
+  ],
+);
+
+export const documentItems = pgTable(
+  "document_items",
+  {
+    id: id(),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => documents.id),
+    articleId: integer("article_id")
+      .notNull()
+      .references(() => articles.id),
+    /** Snapshot of the article description at the time of the document. */
+    description: text("description").notNull(),
+    quantity: quantity("quantity").notNull(),
+    unitId: integer("unit_id")
+      .notNull()
+      .references(() => units.id),
+    /** Without VAT. */
+    unitPrice: money("unit_price").notNull(),
+    discountPct: percentage("discount_pct").notNull().default("0.00"),
+    vatRate: percentage("vat_rate").notNull(),
+    /** Net amount of the line (after discount, without VAT). */
+    subtotal: money("subtotal").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("document_items_document_id_idx").on(t.documentId),
+    index("document_items_article_id_idx").on(t.articleId),
+    index("document_items_unit_id_idx").on(t.unitId),
+    check("document_items_quantity_positive", sql`${t.quantity} > 0`),
+    check("document_items_unit_price_not_negative", sql`${t.unitPrice} >= 0`),
+    check("document_items_discount_pct_range", sql`${t.discountPct} between 0 and 100`),
+  ],
+);
+
+/**
+ * Counters for internally numbered documents (quotes, delivery notes, receipts; decision 11).
+ * A numbering counter is not a balance, so it is the one place where a number is overwritten:
+ * the service locks the row with SELECT ... FOR UPDATE and increments last_number.
+ * Invoices and credit notes are numbered by the InvoiceAuthorizer and never use this table.
+ */
+export const documentSequences = pgTable(
+  "document_sequences",
+  {
+    type: documentType("type").notNull(),
+    letter: documentLetter("letter").notNull(),
+    pointOfSale: integer("point_of_sale").notNull(),
+    lastNumber: integer("last_number").notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.type, t.letter, t.pointOfSale] }),
+    check("document_sequences_last_number_not_negative", sql`${t.lastNumber} >= 0`),
+  ],
+);
+
+/** Means of payment of a receipt (a document of type `receipt`). */
+export const payments = pgTable(
+  "payments",
+  {
+    id: id(),
+    receiptId: integer("receipt_id")
+      .notNull()
+      .references(() => documents.id),
+    method: paymentMethod("method").notNull(),
+    amount: money("amount").notNull(),
+    reference: text("reference"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payments_receipt_id_idx").on(t.receiptId),
+    check("payments_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
+
+/** How much of a receipt cancels which document (decision 7). */
+export const paymentApplications = pgTable(
+  "payment_applications",
+  {
+    id: id(),
+    receiptId: integer("receipt_id")
+      .notNull()
+      .references(() => documents.id),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => documents.id),
+    amount: money("amount").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("payment_applications_receipt_id_idx").on(t.receiptId),
+    index("payment_applications_document_id_idx").on(t.documentId),
+    check("payment_applications_amount_positive", sql`${t.amount} > 0`),
+  ],
+);
