@@ -9,9 +9,45 @@ export const es = {
     name: "Corralón",
     description: "Sistema de gestión para corralón de materiales",
   },
-  home: {
-    subtitle: "Elegí a qué sector querés entrar.",
-    enter: "Entrar",
+  auth: {
+    login: {
+      title: "Ingresar",
+      subtitle: "Entrá con tu email y contraseña.",
+      email: "Email",
+      password: "Contraseña",
+      submit: "Ingresar",
+      submitting: "Ingresando…",
+      invalidInput: "Completá el email y la contraseña.",
+      invalidCredentials: "El email o la contraseña no son correctos.",
+      demoTitle: "Usuarios de la demo",
+      demoPassword: "Contraseña para todos: {password}",
+    },
+    logout: "Salir",
+    loading: "Cargando…",
+  },
+  nav: {
+    label: "Navegación principal",
+    open: "Abrir menú",
+    close: "Cerrar menú",
+    items: {
+      newDocument: "Nuevo comprobante",
+      documents: "Comprobantes",
+      customers: "Clientes",
+      currentAccount: "Cuenta corriente",
+      stockpiles: "Acopios",
+      deliveries: "Entregas",
+      stock: "Stock",
+      articles: "Artículos y precios",
+      import: "Importar",
+      suppliers: "Proveedores",
+      reports: "Reportes",
+      settings: "Configuración",
+    },
+  },
+  notFound: {
+    title: "No encontramos esa página",
+    description: "Puede que la dirección esté mal escrita o que la página ya no exista.",
+    back: "Volver al inicio",
   },
   roles: {
     counter: {
@@ -29,7 +65,6 @@ export const es = {
   },
   common: {
     underConstruction: "Esta sección todavía está en construcción.",
-    backToHome: "Volver al inicio",
   },
   /** One message per `DomainErrorCode` (src/domain/errors.ts). */
   domainErrors: {

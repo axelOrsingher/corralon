@@ -17,8 +17,10 @@ Letra a monotributistas: configurable por empresa (`DECISIONES.md` 19). T03 reci
 ## Estructura del código
 
 ```
-src/app/(auth)/login          login
-src/app/mostrador|deposito|admin   pantallas por rol
+src/app/login                 login
+src/app/(app)/mostrador|deposito|admin   pantallas por rol (route group con el shell)
+src/proxy.ts                  primera barrera de rutas (sesión y rol)
+src/config/navigation.ts      menú por rol
 src/domain/                   lógica pura (totales, IVA, letra, importador) + tests
 src/server/db/                schema Drizzle, migraciones, views
 src/server/services/          operaciones con transacción (comprobantes, cobros, acopios, precios)
@@ -34,13 +36,13 @@ scripts/seed/                 mock data
 | T01 ✅ | **Scaffold.** Next.js (App Router, TS estricto), Tailwind, shadcn/ui, ESLint, Vitest, `docker-compose.yml` con Postgres, Drizzle + scripts (`db:migrate`, `db:seed`, `db:reset`), `.env.example`, `src/i18n/es.ts`. | `pnpm lint`, `typecheck`, `test` y `build` pasan; `docker compose up -d` + `pnpm db:migrate` anda; la home renderiza. |
 | T02 ✅ | **Schema y migraciones.** Todas las tablas de `MODELO-DATOS.md` y las tres views de saldos. Helper de tests con PGlite. | La migración aplica de cero en Postgres y en PGlite; tests muestran que cada view es la suma de sus movimientos. |
 | T03 ✅ | **Lógica de dominio pura.** Plata con decimales, cálculo de ítem / neto / IVA / total, letra según condición de IVA, transiciones de estado de un comprobante. **∥** | Tests cubren redondeos, alícuotas 21 % y 10,5 %, bonificación por ítem, letra por cada condición de IVA y transiciones inválidas. |
-| T04 | **Login y roles.** Login con email y contraseña, sesión en cookie, protección de rutas por rol, layout con navegación por rol. | Cada rol entra solo a sus rutas (admin a todas); sin sesión redirige al login; test de la regla de acceso. |
+| T04 ✅ | **Login y roles.** Login con email y contraseña, sesión en cookie, protección de rutas por rol, layout con navegación por rol. | Cada rol entra solo a sus rutas (admin a todas); sin sesión redirige al login; test de la regla de acceso. |
 
 ## Bloque 1 — Artículos, precios e importación
 
 | # | Tarea | Terminado cuando |
 |---|---|---|
-| T05 | **Seed de datos maestros.** Empresa, unidades, categorías, ~300 artículos reales con unidad correcta, 5 proveedores, 3 listas (contado, cuenta corriente, mayorista), precios, 40 clientes (RI / monotributo / consumidor final), 3 usuarios. | `pnpm db:seed` carga todo de una, es repetible (resetea y recarga) y los CUIT tienen dígito verificador válido. |
+| T05 ✅ | **Seed de datos maestros.** Empresa, unidades, categorías, ~300 artículos reales con unidad correcta, 5 proveedores, 3 listas (contado, cuenta corriente, mayorista), precios, 40 clientes (RI / monotributo / consumidor final / exento), 3 usuarios. | `pnpm db:seed` carga todo de una, es repetible (resetea y recarga) y los CUIT tienen dígito verificador válido. |
 | T06 | **Artículos y precios (admin).** Listado con búsqueda, alta/edición, precios por lista, historial de precios, aumento masivo por % filtrando por proveedor o categoría con vista previa. | Todo cambio de costo o precio deja fila en `price_history` (test); el aumento masivo muestra antes/después y se aplica en una transacción. |
 | T07 | **Clientes y proveedores.** Listado, búsqueda, alta/edición. Validación de CUIT. **∥** | ABM funcionando; no se puede guardar un CUIT inválido (test). |
 | T08 | **Motor de importación (sin UI).** Lectura de xlsx y csv, detección y mapeo de columnas, validación por fila, cálculo de diferencias (nuevo / cambia / igual / error) para artículos, lista de proveedor, clientes y saldos iniciales. Plantillas descargables. **∥** | Tests con archivos de ejemplo de cada tipo, incluyendo filas con error, separador decimal con coma y encabezados con otros nombres. |

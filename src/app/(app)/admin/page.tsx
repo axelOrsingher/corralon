@@ -1,6 +1,7 @@
-import { SectionPlaceholder } from "@/components/section-placeholder";
-import { t } from "@/i18n/es";
+import { AreaHome } from "@/components/app-shell/area-home";
+import { requireArea } from "@/server/auth/session";
 
-export default function AdminPage() {
-  return <SectionPlaceholder title={t("roles.admin.title")} />;
+export default async function AdminPage() {
+  await requireArea("admin");
+  return <AreaHome area="admin" />;
 }

@@ -1,6 +1,7 @@
-import { SectionPlaceholder } from "@/components/section-placeholder";
-import { t } from "@/i18n/es";
+import { AreaHome } from "@/components/app-shell/area-home";
+import { requireArea } from "@/server/auth/session";
 
-export default function WarehousePage() {
-  return <SectionPlaceholder title={t("roles.warehouse.title")} />;
+export default async function WarehousePage() {
+  await requireArea("warehouse");
+  return <AreaHome area="warehouse" />;
 }
