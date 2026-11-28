@@ -1,0 +1,23 @@
+name: corralon
+
+services:
+  db:
+    image: postgres:17
+    container_name: corralon-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: corralon
+      POSTGRES_PASSWORD: corralon
+      POSTGRES_DB: corralon
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U corralon -d corralon"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:

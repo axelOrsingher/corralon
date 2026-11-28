@@ -23,10 +23,10 @@ Lo que hace a un corralón distinto de un comercio cualquiera:
 
 Contabilidad general, sueldos, multiempresa, ecommerce, app de reparto, balanzas, retenciones/percepciones complejas, multimoneda, factura de crédito MiPyME, exportación.
 
-## Stack (propuesto, no cambiar sin preguntar)
+## Stack (no cambiar sin preguntar)
 
 - **Next.js** (App Router, TypeScript, Server Actions). Una app con rutas por rol: `/mostrador`, `/deposito`, `/admin`.
-- **Postgres** (Supabase o Postgres propio, a definir). RLS si es Supabase.
+- **Postgres** con **Drizzle ORM** y migraciones (`src/server/db`). En desarrollo corre en Docker (`docker compose up -d`, puerto 5433). Hosting de producción a definir. Gestor de paquetes: **pnpm**. Tests: **Vitest** (servicios contra PGlite).
 - **Tailwind + shadcn/ui**. Desktop-first para el mostrador (teclado rápido, atajos), mobile-first para depósito.
 - **PWA** instalable. Tiene que tolerar cortes de internet (ver reglas).
 - **Facturación ARCA**: librería open source que hable directo con WSAA + WSFE (candidatas: `arca-sdk` en TS, PyAfipWs en Python como referencia). **No** depender de Afip SDK (afip.js) porque exige token pago en producción. Certificado y clave privada solo en el servidor, nunca en el cliente.
