@@ -1,3 +1,5 @@
+import type { DomainErrorCode } from "@/domain/errors";
+
 /**
  * Every user-visible string of the app, in Spanish (Argentina).
  * Components and services read them through `t("section.key")`.
@@ -29,6 +31,26 @@ export const es = {
     underConstruction: "Esta sección todavía está en construcción.",
     backToHome: "Volver al inicio",
   },
+  /** One message per `DomainErrorCode` (src/domain/errors.ts). */
+  domainErrors: {
+    invalid_number: "\"{value}\" no es un número válido.",
+    invalid_quantity: "La cantidad tiene que ser mayor a cero y tener hasta 3 decimales.",
+    invalid_unit_price: "El precio unitario no puede ser negativo y admite hasta 2 decimales.",
+    invalid_discount: "La bonificación tiene que estar entre 0 y 100 %, con hasta 2 decimales.",
+    /** `{rate}` arrives already formatted for es-AR (comma decimal): "10,55". */
+    unsupported_vat_rate: "La alícuota de IVA {rate} % no está soportada.",
+    document_without_items: "El comprobante tiene que tener al menos un ítem.",
+    issuer_not_vat_registered:
+      "Solo se pueden emitir comprobantes fiscales si la empresa es responsable inscripto.",
+    invalid_origin_letter:
+      "Una nota de crédito o de débito lleva la letra de la factura A o B a la que corresponde.",
+    invalid_status_transition: "Ese cambio de estado no está permitido para este comprobante.",
+    authorized_document_requires_credit_note:
+      "Un comprobante autorizado no se puede modificar, anular ni borrar: hay que emitir una nota de crédito.",
+    document_not_editable: "Solo se pueden modificar o borrar comprobantes en borrador.",
+    invalid_cuit: "El CUIT no es válido.",
+    invalid_dni: "El DNI no es válido.",
+  } satisfies Record<DomainErrorCode, string>,
 } as const;
 
 type Leaves<T> = {
