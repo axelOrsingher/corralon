@@ -125,6 +125,33 @@ export function formatQuantity(value: DecimalInput): string {
   return formatDecimal(value, QUANTITY_DECIMALS, { trimZeros: true });
 }
 
+/**
+ * Formats a percentage for es-AR with up to 2 decimals and the sign after a space:
+ * `21 %`, `10,5 %`, `-3 %`. With `signed` a positive value gets a plus: `+7,5 %`.
+ */
+export function formatPercentage(
+  value: DecimalInput,
+  { signed = false }: { signed?: boolean } = {},
+): string {
+  const text = formatDecimal(value, PERCENTAGE_DECIMALS, { trimZeros: true });
+  const plus = signed && !text.startsWith("-") && text !== "0" ? "+" : "";
+  return `${plus}${text} %`;
+}
+
+const PERCENTAGE_TEXT = /^[-+]?\d+(?:[.,]\d+)?$/;
+
+/**
+ * Parses a percentage typed by a person: "7,5", "7.5", "-3", "+10", "7,5 %". A percentage has
+ * no thousands separator, so a single comma or dot is always the decimal one ("1.250" is 1,25,
+ * not 1250). Returns null when the text is not such a number. Range and decimals are checked
+ * by whoever uses it.
+ */
+export function tryParsePercentage(input: string): Decimal | null {
+  const text = input.trim().replace(/\s*%$/, "").replace(/^([-+])\s+/, "$1");
+  if (!PERCENTAGE_TEXT.test(text)) return null;
+  return new D(text.replace(",", ".").replace(/^\+/, ""));
+}
+
 // ---------------------------------------------------------------------------
 // Parsing of numbers written by a person or read as text from Excel/CSV (DECISIONES 31).
 // ---------------------------------------------------------------------------

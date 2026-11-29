@@ -17,6 +17,32 @@ export const DOMAIN_ERROR_CODES = [
   "document_not_editable",
   "invalid_cuit",
   "invalid_dni",
+  // Customers and suppliers (T07).
+  "legal_name_required",
+  "invalid_email",
+  "cuit_required",
+  "doc_type_required",
+  "duplicate_doc_number",
+  "customer_not_found",
+  "generic_customer_protected",
+  "generic_customer_name_reserved",
+  "price_list_not_found",
+  "supplier_not_found",
+  "duplicate_supplier_tax_id",
+  // Articles and prices (T06). `price_list_not_found` and `supplier_not_found` are shared.
+  "invalid_amount",
+  "invalid_percentage",
+  "bulk_preview_stale",
+  "article_not_found",
+  "article_code_required",
+  "article_code_too_long",
+  "article_description_required",
+  "article_description_too_long",
+  "article_code_taken",
+  "unit_not_found",
+  "category_not_found",
+  "price_list_not_fixed",
+  "company_not_configured",
 ] as const;
 
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[number];

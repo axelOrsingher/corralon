@@ -2,7 +2,7 @@ import Decimal from "decimal.js";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { isValidCuit, isValidDni } from "../../src/domain";
+import { isValidCuit, isValidDni, marginPrice } from "../../src/domain";
 import { verifyPassword } from "../../src/server/auth/password";
 import {
   articles,
@@ -23,7 +23,7 @@ import type { Db } from "../../src/server/db/types";
 import { buildArticleSeeds } from "./data/articles";
 import { GENERIC_FINAL_CONSUMER_NAME } from "./data/customers";
 import { type MasterSeedSummary, seedMasterData } from "./master";
-import { buildCostSteps, costBeforeIncrease, marginPrice } from "./pricing";
+import { buildCostSteps, costBeforeIncrease } from "./pricing";
 import { createRng } from "./prng";
 
 const NOW = new Date("2026-11-28T15:00:00Z");

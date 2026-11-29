@@ -1,4 +1,4 @@
-import { toMoneyString } from "../../src/domain";
+import { marginPrice, toMoneyString } from "../../src/domain";
 import { hashPassword } from "../../src/server/auth/password";
 import {
   articles,
@@ -28,7 +28,7 @@ import {
   USERS,
 } from "./data/company";
 import { CUSTOMERS } from "./data/customers";
-import { buildCostSteps, type CostEvent, marginPrice } from "./pricing";
+import { buildCostSteps, type CostEvent } from "./pricing";
 import { createRng } from "./prng";
 
 /** Fixed seed of the pseudo-random choices: every run produces the same demo. */

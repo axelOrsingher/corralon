@@ -7,6 +7,7 @@ import {
   detectDecimalSeparator,
   formatDecimal,
   formatMoney,
+  formatPercentage,
   formatQuantity,
   multiply,
   parseLocalizedDecimal,
@@ -18,6 +19,7 @@ import {
   toMoneyString,
   toQuantityString,
   tryParseLocalizedDecimal,
+  tryParsePercentage,
 } from "./money";
 
 function errorCode(fn: () => unknown): string | undefined {
@@ -322,5 +324,44 @@ describe("detectDecimalSeparator", () => {
     expect(parseColumn(["1.250", "0.5", "12.125"])).toEqual(["1.25", "0.5", "12.125"]);
     // Comma decimals with three decimals: a US reader would take "1,000" as 1000.
     expect(parseColumn(["1,000", "0,75", "1.250,5"])).toEqual(["1", "0.75", "1250.5"]);
+  });
+});
+
+describe("formatPercentage", () => {
+  it("formats with up to 2 decimals, comma and a space before the sign", () => {
+    expect(formatPercentage("21.00")).toBe("21 %");
+    expect(formatPercentage("10.5")).toBe("10,5 %");
+    expect(formatPercentage("-3.25")).toBe("-3,25 %");
+    expect(formatPercentage("1000")).toBe("1.000 %");
+  });
+
+  it("adds a plus to positive values only when signed", () => {
+    expect(formatPercentage("7.5", { signed: true })).toBe("+7,5 %");
+    expect(formatPercentage("-7.5", { signed: true })).toBe("-7,5 %");
+    expect(formatPercentage("0", { signed: true })).toBe("0 %");
+    expect(formatPercentage("-0.001", { signed: true })).toBe("0 %");
+  });
+});
+
+describe("tryParsePercentage", () => {
+  it("takes a comma or a dot as the decimal separator", () => {
+    expect(tryParsePercentage("7,5")?.toFixed()).toBe("7.5");
+    expect(tryParsePercentage("7.5")?.toFixed()).toBe("7.5");
+    expect(tryParsePercentage(" -3,25 ")?.toFixed()).toBe("-3.25");
+    expect(tryParsePercentage("+10")?.toFixed()).toBe("10");
+    expect(tryParsePercentage("7,5 %")?.toFixed()).toBe("7.5");
+    expect(tryParsePercentage("- 4")?.toFixed()).toBe("-4");
+  });
+
+  it("never reads a dot or a comma as a thousands separator", () => {
+    expect(tryParsePercentage("1.250")?.toFixed()).toBe("1.25");
+    expect(tryParsePercentage("1,250")?.toFixed()).toBe("1.25");
+    expect(tryParsePercentage("1.000,5")).toBeNull();
+  });
+
+  it("is null for anything that is not a plain number", () => {
+    for (const text of ["", "%", "abc", "7,5,1", "7.", ",5", "$ 5", "5 5"]) {
+      expect(tryParsePercentage(text), text).toBeNull();
+    }
   });
 });

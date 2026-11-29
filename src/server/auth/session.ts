@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { connection } from "next/server";
 import { cache } from "react";
 
 import { type Area, canAccessArea, homePathForRole, LOGIN_PATH } from "@/domain/access";
@@ -19,9 +20,16 @@ export type { SessionUser };
  * The logged-in user, read from the signed session cookie, or `null`.
  * Reads cookies, so under `cacheComponents` any component calling it must render inside
  * `<Suspense>` (DECISIONES 20). Memoized per request.
+ *
+ * `connection()` before verifying: checking the expiry reads the clock, and with
+ * `partialPrefetching` the render that follows `cookies()` is still a (per-session)
+ * prerender, where reading the clock is an error. Waiting for the real request keeps the
+ * verification, and everything derived from the user, out of that prerender (DECISIONES 37).
  */
 export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE_NAME)?.value;
+  if (!token) return null;
+  await connection();
   return verifySessionToken(token, getSessionSecret());
 });
 

@@ -1,25 +1,14 @@
 import {
-  add,
   type DecimalInput,
-  multiply,
   type PriceHistorySource,
+  percentageFactor,
   roundUnitPrice,
   toDecimal,
 } from "../../src/domain";
 
-/** 1 + pct / 100, exact. */
-function factor(pct: DecimalInput) {
-  return add("1", toDecimal(pct).dividedBy(100));
-}
-
-/** Price of a margin list: cost × (1 + margin %), rounded half-up to 2 decimals (DECISIONES 5, 33). */
-export function marginPrice(cost: DecimalInput, marginPct: DecimalInput): string {
-  return roundUnitPrice(multiply(cost, factor(marginPct)));
-}
-
 /** The cost an article had before an increase of `pct` percent left it at `cost`. */
 export function costBeforeIncrease(cost: DecimalInput, pct: DecimalInput): string {
-  return roundUnitPrice(toDecimal(cost).dividedBy(factor(pct)));
+  return roundUnitPrice(toDecimal(cost).dividedBy(percentageFactor(pct)));
 }
 
 export interface CostEvent {
