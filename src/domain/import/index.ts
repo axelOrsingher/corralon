@@ -10,6 +10,7 @@
 export * from "./diff";
 export * from "./fields";
 export * from "./mapping";
+export * from "./names";
 export * from "./normalize";
 export * from "./types";
 export { parseDocType, parseUnit, parseVatCondition, parseVatRate } from "./vocabulary";

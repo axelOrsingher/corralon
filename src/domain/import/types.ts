@@ -101,7 +101,10 @@ export function isImportError(error: unknown): error is ImportError {
   return error instanceof ImportError;
 }
 
-/** Problems of one row. The first group comes from `normalizeRows`, the second from `computeDiff`. */
+/**
+ * Problems of one row. The first group comes from `normalizeRows`, the second from
+ * `computeDiff`, the last one from the server-side checks of the importer.
+ */
 export const IMPORT_ROW_ERROR_CODES = [
   "required",
   "cell_error",
@@ -128,6 +131,16 @@ export const IMPORT_ROW_ERROR_CODES = [
   "price_list_not_found",
   "vat_condition_required",
   "cuit_required",
+  // A name in the file matches more than one existing record after normalization.
+  "ambiguous_supplier",
+  "ambiguous_category",
+  "ambiguous_price_list",
+  // Opening balance whose target already has real operations (not opening movements).
+  "has_operations",
+  // Added by the server (T09, `src/server/services/imports.ts`) with rules that depend on the
+  // database: column lengths of `articles`, the generic customer.
+  "text_too_long",
+  "generic_customer_protected",
 ] as const;
 export type ImportRowErrorCode = (typeof IMPORT_ROW_ERROR_CODES)[number];
 
@@ -143,6 +156,8 @@ export const IMPORT_ROW_WARNING_CODES = [
   "cost_rounded",
   "article_of_other_supplier",
   "possible_duplicate_customer",
+  "similar_name_exists",
+  "replaces_operations",
 ] as const;
 export type ImportRowWarningCode = (typeof IMPORT_ROW_WARNING_CODES)[number];
 

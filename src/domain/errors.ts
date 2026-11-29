@@ -43,6 +43,32 @@ export const DOMAIN_ERROR_CODES = [
   "category_not_found",
   "price_list_not_fixed",
   "company_not_configured",
+  // Importer (T09). `supplier_not_found` and `unit_not_found` are shared.
+  "import_preview_stale",
+  "import_has_errors",
+  "import_vat_question_required",
+  "import_decimal_separator_required",
+  "import_supplier_required",
+  // Documents (T10). `customer_not_found`, `article_not_found`, `price_list_not_found` and
+  // `article_description_too_long` are shared.
+  "document_not_found",
+  "customer_inactive",
+  "article_inactive",
+  "article_without_price",
+  "invalid_date",
+  "invalid_conversion",
+  "conversion_item_not_found",
+  "conversion_quantity_exceeded",
+  "nothing_left_to_convert",
+  "document_type_not_available",
+  "derived_document_customer_locked",
+  "derived_document_item_locked",
+  "document_notes_too_long",
+  "invalid_date_filter",
+  // ARCA request builder (T13). `invalid_cuit` and `invalid_dni` are shared.
+  "fiscal_customer_cuit_required",
+  "fiscal_associated_voucher_required",
+  "fiscal_associated_voucher_mismatch",
 ] as const;
 
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[number];

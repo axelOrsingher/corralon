@@ -11,7 +11,8 @@ users                    id, name, email, password_hash, role (admin|counter|war
 
 categories               id, name, parent_id
 units                    id, code (u, bag, m3, m2, m, kg, bar, l), name
-articles                 id, code, description, category_id, unit_id, supplier_id,
+articles                 id, code (único sin distinguir mayúsculas: índice sobre lower(code)),
+                         description, category_id, unit_id, supplier_id,
                          supplier_code, vat_rate, cost, active
 price_lists              id, name (contado, cta cte, mayorista...), type (margin|fixed), default_margin
 prices                   id, article_id, price_list_id, price, valid_from
@@ -28,9 +29,11 @@ documents                id, type (quote|order|delivery_note|invoice|credit_note
                          letter (A|B|X), point_of_sale, number, date, customer_id, user_id,
                          status (draft|issued|pending_cae|authorized|voided),
                          cae, cae_due_date, net_amount, vat_amount, total,
-                         origin_id (documento del que sale), is_stockpile (bool)
+                         origin_id (documento del que sale), is_stockpile (bool),
+                         notes (observaciones, null si vacío)
 document_items           id, document_id, article_id, description, quantity, unit_id,
-                         unit_price, discount_pct, vat_rate, subtotal
+                         unit_price, discount_pct, vat_rate, subtotal,
+                         origin_item_id (ítem del documento de origen del que se copió)
 document_sequences       type, letter, point_of_sale (PK compuesta), last_number
 
 stock_movements          id, article_id, quantity (+/-), document_id,
@@ -44,7 +47,7 @@ payment_applications     id, receipt_id (documents.id), document_id, amount
 audit_log                id, user_id, entity, entity_id, action, data (jsonb), created_at
 ```
 
-Implementado en `src/server/db/schema/` (Drizzle); la migración `src/server/db/migrations/0000_init.sql` se genera con `pnpm db:generate`, más un bloque de SQL a mano al final (los triggers de solo-inserción, que Drizzle no modela). Todas las tablas tienen además `created_at`. Los enums de Postgres se arman con las tuplas de `src/domain/types.ts`: los literales se definen en un solo lugar.
+Implementado en `src/server/db/schema/` (Drizzle); las migraciones de `src/server/db/migrations/` se generan con `pnpm db:generate`, más bloques de SQL a mano al final de `0000_init.sql` (triggers de solo-inserción de los movimientos) y de `0002_documents_item_origin_notes_guards.sql` (triggers de comprobantes), que Drizzle no modela. Todas las tablas tienen además `created_at`. Los enums de Postgres se arman con las tuplas de `src/domain/types.ts`: los literales se definen en un solo lugar.
 
 Views (reales en Postgres, tipadas en Drizzle con `pgView`):
 - `current_stock (article_id, quantity)` = suma(`stock_movements`) por artículo. Una fila por artículo; `0.000` si no tiene movimientos.
@@ -53,9 +56,11 @@ Views (reales en Postgres, tipadas en Drizzle con `pgView`):
 
 Las tablas de movimientos (`stock_movements`, `account_movements`, `stockpile_movements`) son **solo-inserción y la base lo impone**: un trigger `BEFORE UPDATE OR DELETE` en cada una (`<tabla>_append_only`) levanta una excepción (`DECISIONES.md` 27). Un error se corrige con un movimiento compensatorio. Un movimiento nunca es cero. `document_id` null = movimiento sin comprobante (saldo inicial, ajuste).
 
-`document_sequences` es el contador de la numeración interna (presupuestos, remitos, recibos; `DECISIONES.md` 11 y 23). Es el único número que se pisa: un contador no es un saldo. Se incrementa bloqueando la fila con `SELECT ... FOR UPDATE`. Facturas y notas de crédito no lo usan: las numera el autorizador.
+`document_sequences` es el contador de la numeración interna (presupuestos, remitos, recibos; `DECISIONES.md` 11 y 23). Es el único número que se pisa: un contador no es un saldo. Se incrementa con `INSERT ... ON CONFLICT DO UPDATE SET last_number = last_number + 1 RETURNING` dentro de la transacción del comprobante, que bloquea la fila hasta el commit. Facturas y notas de crédito no lo usan: las numera el autorizador.
 
-`documents`: único por `(type, letter, point_of_sale, number)` cuando `number` no es null (borradores y facturas `pending_cae` no tienen número). `customer_id` es obligatorio (`DECISIONES.md` 25).
+`documents`: único por `(type, letter, point_of_sale, number)` cuando `number` no es null (borradores y facturas `pending_cae` no tienen número). `customer_id` es obligatorio (`DECISIONES.md` 25). Cuánto de un comprobante ya se facturó, acreditó o entregó tampoco se guarda: cada ítem copiado apunta a su ítem de origen (`document_items.origin_item_id`, índice `document_items_origin_item_id_idx`) y lo convertido se suma sobre los ítems que descienden de cada renglón, en toda la cadena; lo que queda es el mínimo sobre el renglón y sus ancestros (`ConversionChain`, `getConversionStatus`, `DECISIONES.md` 49).
+
+**Solo los borradores cambian y la base lo impone** (`DECISIONES.md` 57): el trigger `document_items_draft_only` rechaza `UPDATE`/`DELETE` de ítems de un comprobante que no está en `draft`; `documents_guard` rechaza borrar un comprobante que no es borrador, volverlo a `draft`, salir de `authorized`/`voided` y, fuera de borrador, cambiar tipo, letra, punto de venta, cliente, usuario, importes, origen, acopio u observaciones; número y fecha solo cambian mientras está `pending_cae`, y el CAE no cambia una vez `authorized`.
 
 Restricciones CHECK (`DECISIONES.md` 32):
 - `documents`: si `status = authorized` tiene `cae` y `number`; `letter` es A o B para `invoice` / `credit_note` / `debit_note` y X para los demás tipos.

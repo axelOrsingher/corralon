@@ -9,6 +9,7 @@ import {
 import { vatConditionRequiresCuit } from "../customer";
 import { normalizeVatRate, roundUnitPrice } from "../totals";
 import type { CustomerDocType, VatCondition, VatRate } from "../types";
+import { type NameLookup, type NamedEntity, NameIndex } from "./names";
 import { codeKey, normalizeText } from "./text";
 import type {
   ImportKind,
@@ -38,6 +39,7 @@ export interface ExistingArticle {
   id: number;
   code: string;
   description: string;
+  categoryId: number | null;
   /** Category name. */
   category: string | null;
   /** Unit code (`units.code`). */
@@ -60,6 +62,7 @@ export interface ExistingCustomer {
   address: string | null;
   phone: string | null;
   email: string | null;
+  priceListId: number | null;
   /** Price list name; null = the default list. */
   priceList: string | null;
 }
@@ -67,9 +70,12 @@ export interface ExistingCustomer {
 export interface ImportExistingByKind {
   articles: {
     articles: readonly ExistingArticle[];
-    /** Names of every category and supplier, to tell which ones the file would create. */
-    categories: readonly string[];
-    suppliers: readonly string[];
+    /**
+     * Every category and supplier (supplier legal name as `name`): the file's names resolve to
+     * these ids, and the ones not found are created.
+     */
+    categories: readonly NamedEntity[];
+    suppliers: readonly NamedEntity[];
   };
   supplier_price_list: {
     /** The supplier chosen in the UI. */
@@ -82,22 +88,42 @@ export interface ImportExistingByKind {
   };
   customers: {
     customers: readonly ExistingCustomer[];
-    priceLists: readonly string[];
+    priceLists: readonly NamedEntity[];
   };
+  /**
+   * Opening balances: `hasOperations` = the balance has movements other than opening ones
+   * (account: with a document; stock: reason other than `opening`). Replacing such a balance
+   * would silently undo real operations (DECISIONES 47).
+   */
   opening_account_balances: {
     /** `balance` from the `account_balances` view. */
-    customers: readonly { id: number; docNumber: string | null; balance: string }[];
+    customers: readonly {
+      id: number;
+      docNumber: string | null;
+      balance: string;
+      hasOperations: boolean;
+    }[];
   };
   opening_stock: {
     /** `stock` from the `current_stock` view. */
-    articles: readonly { id: number; code: string; stock: string }[];
+    articles: readonly { id: number; code: string; stock: string; hasOperations: boolean }[];
   };
   opening_stockpile: {
     customers: readonly { id: number; docNumber: string | null }[];
     articles: readonly { id: number; code: string }[];
     /** Rows of the `pending_stockpile` view. A missing pair counts as 0. */
     pending: readonly { customerId: number; articleId: number; quantity: string }[];
+    /** Customer-article pairs with stockpile movements that have a document. */
+    withOperations: readonly { customerId: number; articleId: number }[];
   };
+}
+
+export interface ComputeDiffOptions {
+  /**
+   * Opening balances: apply the delta even when the balance already has operations (a warning
+   * instead of the `has_operations` error). Off by default.
+   */
+  replaceBalancesWithOperations?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -126,12 +152,18 @@ interface DiffRowBase {
   changes: FieldChange[];
 }
 
-/** The article as it has to end up: what the file says over what exists, or over the defaults. */
+/**
+ * The article as it has to end up: what the file says over what exists, or over the defaults.
+ * `categoryId` / `supplierId` are the ids to write; null with a non-null name = one the import
+ * creates (it is in `summary.newCategories` / `newSuppliers`).
+ */
 export interface ResolvedArticle {
   code: string;
   description: string;
+  categoryId: number | null;
   category: string | null;
   unit: string;
+  supplierId: number | null;
   supplier: string | null;
   supplierCode: string | null;
   vatRate: VatRate;
@@ -170,7 +202,8 @@ export interface ResolvedCustomer {
   address: string | null;
   phone: string | null;
   email: string | null;
-  /** Name of an existing price list; null = the default list. */
+  /** Id of an existing price list; null = the default list. */
+  priceListId: number | null;
   priceList: string | null;
 }
 
@@ -183,11 +216,17 @@ export interface CustomerDiffRow extends DiffRowBase {
  * Opening balances: the file states the balance to end up with (`target`). The movement to
  * insert is `delta` = target - current, so the balance stays a sum of movements and a second
  * import of the same file inserts nothing. `new` = there was nothing (current is 0).
+ *
+ * The file states the FINAL balance and replaces the current one: it is meant for the initial
+ * load. A row whose balance already has operations and would move is an error
+ * (`has_operations`) unless `replaceBalancesWithOperations` is on.
  */
 interface OpeningDiffRowBase extends DiffRowBase {
   current: string | null;
   target: string | null;
   delta: string | null;
+  /** The balance has operations and the row would move it (error, or warning with override). */
+  replacesOperations: boolean;
 }
 
 export interface OpeningAccountBalanceDiffRow extends OpeningDiffRowBase {
@@ -239,6 +278,18 @@ export interface DiffSummary {
   /** Articles: categories and suppliers named in the file that do not exist yet. */
   newCategories: string[];
   newSuppliers: string[];
+  /** Articles: names to create that look like existing ones (`similar_name_exists`). */
+  similarNames: SimilarName[];
+  /** Opening balances: rows whose balance already has operations and would move. */
+  withOperations: number;
+}
+
+export interface SimilarName {
+  field: "category" | "supplier";
+  /** The name the import would create. */
+  name: string;
+  /** Existing names it looks like. */
+  existing: string[];
 }
 
 export interface ImportDiff<K extends ImportKind = ImportKind> {
@@ -343,26 +394,34 @@ class CostChanges {
   }
 }
 
-/** Names compared without case, accents or punctuation; the existing spelling wins. */
-class NameIndex {
-  private readonly canonical = new Map<string, string>();
-  readonly added: string[] = [];
+/** What a row's category / supplier / price list resolves to. */
+interface ResolvedRef {
+  id: number | null;
+  name: string;
+  isNew: boolean;
+}
 
-  constructor(names: readonly string[]) {
-    for (const name of names) this.canonical.set(normalizeText(name), name);
-  }
+const AMBIGUOUS_CODE = {
+  category: "ambiguous_category",
+  supplier: "ambiguous_supplier",
+  price_list: "ambiguous_price_list",
+} as const satisfies Record<string, ImportRowErrorCode>;
 
-  find(name: string): string | null {
-    return this.canonical.get(normalizeText(name)) ?? null;
-  }
-
-  /** The existing spelling, or the given one registered as new. */
-  resolve(name: string): string {
-    const found = this.find(name);
-    if (found !== null) return found;
-    this.canonical.set(normalizeText(name), name);
-    this.added.push(name);
-    return name;
+/** A lookup as the row uses it: the reference, or the row error of an ambiguous name. */
+function refOf(
+  lookup: NameLookup,
+  field: keyof typeof AMBIGUOUS_CODE,
+  value: string,
+): { ref: ResolvedRef; error?: undefined } | { ref?: undefined; error: ImportRowError } {
+  switch (lookup.status) {
+    case "found":
+      return { ref: { id: lookup.id, name: lookup.name, isNew: false } };
+    case "new":
+      return { ref: { id: null, name: lookup.name, isNew: true } };
+    case "ambiguous":
+      return {
+        error: rowError(AMBIGUOUS_CODE[field], field, { value, names: lookup.names.join(", ") }),
+      };
   }
 }
 
@@ -394,6 +453,8 @@ function summarize(
     missingFromFile: [],
     newCategories: [],
     newSuppliers: [],
+    similarNames: [],
+    withOperations: 0,
     ...extra,
   };
 }
@@ -422,8 +483,33 @@ function diffArticles(
     }
     const current = matches[0];
 
-    const category = record.category === null ? null : categories.resolve(record.category);
-    const supplier = record.supplier === null ? null : suppliers.resolve(record.supplier);
+    // Ambiguous names first: a row in error must not register a category or supplier to create.
+    const errors: ImportRowError[] = [];
+    const references = [
+      { index: categories, field: "category", value: record.category },
+      { index: suppliers, field: "supplier", value: record.supplier },
+    ] as const;
+    for (const { index, field, value } of references) {
+      const found = value === null ? null : index.find(value);
+      if (value !== null && found?.status === "ambiguous") {
+        errors.push(refOf(found, field, value).error!);
+      }
+    }
+    if (errors.length > 0) {
+      return { ...base(row, "error", { errors }), articleId: null, after: null, costChangePct: null };
+    }
+    const warnings: ImportRowWarning[] = [];
+    const [category, supplier] = references.map(({ index, field, value }): ResolvedRef | null => {
+      if (value === null) return null;
+      const { ref } = refOf(index.resolve(value), field, value);
+      const similar = ref!.isNew ? index.similarTo(ref!.name) : [];
+      if (similar.length > 0) {
+        warnings.push(
+          rowWarning("similar_name_exists", field, { name: ref!.name, existing: similar.join(", ") }),
+        );
+      }
+      return ref!;
+    }) as [ResolvedRef | null, ResolvedRef | null];
     const vatRate =
       record.vatRate ??
       (current ? normalizeVatRate(current.vatRate) : NEW_ARTICLE_DEFAULTS.vatRate);
@@ -434,14 +520,16 @@ function diffArticles(
       const after: ResolvedArticle = {
         code: record.code,
         description: record.description,
-        category,
+        categoryId: category?.id ?? null,
+        category: category?.name ?? null,
         unit: record.unit ?? NEW_ARTICLE_DEFAULTS.unit,
-        supplier,
+        supplierId: supplier?.id ?? null,
+        supplier: supplier?.name ?? null,
         supplierCode: record.supplierCode,
         vatRate,
         cost: cost ?? NEW_ARTICLE_DEFAULTS.cost,
       };
-      return { ...base(row, "new"), articleId: null, after, costChangePct: null };
+      return { ...base(row, "new", { warnings }), articleId: null, after, costChangePct: null };
     }
 
     const currentVatRate = normalizeVatRate(current.vatRate);
@@ -454,9 +542,11 @@ function diffArticles(
     const after: ResolvedArticle = {
       code: current.code,
       description: record.description,
-      category: category ?? current.category,
+      categoryId: category === null ? current.categoryId : category.id,
+      category: category === null ? current.category : category.name,
       unit: record.unit ?? current.unit,
-      supplier: supplier ?? current.supplier,
+      supplierId: supplier === null ? current.supplierId : supplier.id,
+      supplier: supplier === null ? current.supplier : supplier.name,
       supplierCode: sameSupplierCode
         ? current.supplierCode
         : (record.supplierCode ?? current.supplierCode),
@@ -466,9 +556,14 @@ function diffArticles(
 
     const changes: FieldChange[] = [];
     pushChange(changes, "description", current.description, after.description);
-    pushChange(changes, "category", current.category, after.category);
+    // Category and supplier change when the id does (or a new one is created), never by name.
+    if (category !== null && (category.isNew || category.id !== current.categoryId)) {
+      changes.push({ field: "category", old: current.category, new: after.category });
+    }
     pushChange(changes, "unit", current.unit, after.unit);
-    pushChange(changes, "supplier", current.supplier, after.supplier);
+    if (supplier !== null && (supplier.isNew || supplier.id !== current.supplierId)) {
+      changes.push({ field: "supplier", old: current.supplier, new: after.supplier });
+    }
     pushChange(changes, "supplier_code", current.supplierCode, after.supplierCode);
     pushChange(changes, "vat_rate", currentVatRate, after.vatRate);
     pushChange(changes, "cost", currentCost, after.cost);
@@ -476,12 +571,25 @@ function diffArticles(
     const costChangePct =
       currentCost === after.cost ? null : costChanges.add(currentCost, after.cost);
     return {
-      ...base(row, changes.length > 0 ? "changed" : "unchanged", { changes }),
+      ...base(row, changes.length > 0 ? "changed" : "unchanged", { changes, warnings }),
       articleId: current.id,
       after,
       costChangePct,
     };
   });
+
+  const similarNames: SimilarName[] = [
+    ...categories.added.map((name) => ({
+      field: "category" as const,
+      name,
+      existing: categories.similarTo(name),
+    })),
+    ...suppliers.added.map((name) => ({
+      field: "supplier" as const,
+      name,
+      existing: suppliers.similarTo(name),
+    })),
+  ].filter((entry) => entry.existing.length > 0);
 
   return {
     kind: "articles",
@@ -490,6 +598,7 @@ function diffArticles(
       averageCostChangePct: costChanges.average(),
       newCategories: categories.added,
       newSuppliers: suppliers.added,
+      similarNames,
     }),
   };
 }
@@ -669,12 +778,15 @@ function diffCustomers(
       }
     }
 
-    let priceList: string | null = null;
+    let priceList: ResolvedRef | null = null;
     if (record.priceList !== null) {
-      priceList = priceLists.find(record.priceList);
-      if (priceList === null) {
+      const found = priceLists.find(record.priceList);
+      if (found === null) {
         return failed([rowError("price_list_not_found", "price_list", { value: record.priceList })]);
       }
+      const resolved = refOf(found, "price_list", record.priceList);
+      if (resolved.error) return failed([resolved.error]);
+      priceList = resolved.ref;
     }
 
     // Same rule the customer form applies: every condition but final consumer needs a CUIT.
@@ -693,7 +805,8 @@ function diffCustomers(
         address: record.address,
         phone: record.phone,
         email: record.email,
-        priceList,
+        priceListId: priceList?.id ?? null,
+        priceList: priceList?.name ?? null,
       };
       if (lacksCuit(after)) return failed([rowError("cuit_required", "doc_number")]);
       return { ...base(row, "new", { warnings }), customerId: null, after };
@@ -707,7 +820,8 @@ function diffCustomers(
       address: record.address ?? current.address,
       phone: record.phone ?? current.phone,
       email: record.email ?? current.email,
-      priceList: priceList ?? current.priceList,
+      priceListId: priceList === null ? current.priceListId : priceList.id,
+      priceList: priceList === null ? current.priceList : priceList.name,
     };
     if (lacksCuit(after)) return failed([rowError("cuit_required", "doc_number")]);
     const changes: FieldChange[] = [];
@@ -718,7 +832,9 @@ function diffCustomers(
     pushChange(changes, "address", current.address, after.address);
     pushChange(changes, "phone", current.phone, after.phone);
     pushChange(changes, "email", current.email, after.email);
-    pushChange(changes, "price_list", current.priceList, after.priceList);
+    if (after.priceListId !== current.priceListId) {
+      changes.push({ field: "price_list", old: current.priceList, new: after.priceList });
+    }
 
     return {
       ...base(row, changes.length > 0 ? "changed" : "unchanged", { changes, warnings }),
@@ -739,18 +855,29 @@ function openingValues(
   current: string,
   target: string,
   format: (value: Decimal | string) => string,
+  hasOperations: boolean,
+  options: ComputeDiffOptions,
 ): OpeningDiffRowBase {
   const before = format(current);
   const delta = subtract(target, before);
-  const status: DiffStatus = delta.isZero()
-    ? "unchanged"
-    : toDecimal(before).isZero()
-      ? "new"
-      : "changed";
-  return { ...base(row, status), current: before, target: format(target), delta: format(delta) };
+  const values = { current: before, target: format(target), delta: format(delta) };
+  if (delta.isZero()) return { ...base(row, "unchanged"), ...values, replacesOperations: false };
+  const status: DiffStatus = toDecimal(before).isZero() ? "new" : "changed";
+  if (!hasOperations) return { ...base(row, status), ...values, replacesOperations: false };
+  // The file would silently undo invoices, payments or deliveries: only on explicit request.
+  if (options.replaceBalancesWithOperations !== true) {
+    const errors = [rowError("has_operations", null)];
+    return { ...base(row, "error", { errors }), ...values, replacesOperations: true };
+  }
+  const warnings = [rowWarning("replaces_operations", null)];
+  return { ...base(row, status, { warnings }), ...values, replacesOperations: true };
 }
 
-const OPENING_ERROR = { current: null, target: null, delta: null } as const;
+const OPENING_ERROR = { current: null, target: null, delta: null, replacesOperations: false } as const;
+
+function openingSummary(rows: readonly OpeningDiffRowBase[]): DiffSummary {
+  return summarize(rows, { withOperations: rows.filter((row) => row.replacesOperations).length });
+}
 
 function findCustomer<T extends { id: number; docNumber: string | null }>(
   byDoc: Map<string, T[]>,
@@ -778,6 +905,7 @@ function findArticle<T extends { code: string }>(
 function diffOpeningAccountBalances(
   rows: readonly NormalizedRow<"opening_account_balances">[],
   existing: ImportExistingByKind["opening_account_balances"],
+  options: ComputeDiffOptions,
 ): ImportDiff<"opening_account_balances"> {
   const byDoc = groupBy(existing.customers, (customer) => customer.docNumber);
 
@@ -787,18 +915,27 @@ function diffOpeningAccountBalances(
     if (found.error) {
       return { ...base(row, "error", { errors: [found.error] }), ...OPENING_ERROR, customerId: null };
     }
+    const { customer } = found;
     return {
-      ...openingValues(row, found.customer.balance, row.record.amount, toMoneyString),
-      customerId: found.customer.id,
+      ...openingValues(
+        row,
+        customer.balance,
+        row.record.amount,
+        toMoneyString,
+        customer.hasOperations,
+        options,
+      ),
+      customerId: customer.id,
     };
   });
 
-  return { kind: "opening_account_balances", rows: result, summary: summarize(result) };
+  return { kind: "opening_account_balances", rows: result, summary: openingSummary(result) };
 }
 
 function diffOpeningStock(
   rows: readonly NormalizedRow<"opening_stock">[],
   existing: ImportExistingByKind["opening_stock"],
+  options: ComputeDiffOptions,
 ): ImportDiff<"opening_stock"> {
   const byCode = byArticleCode(existing.articles);
 
@@ -810,22 +947,34 @@ function diffOpeningStock(
     }
     const { article } = found;
     return {
-      ...openingValues(row, article.stock, row.record.quantity, toQuantityString),
+      ...openingValues(
+        row,
+        article.stock,
+        row.record.quantity,
+        toQuantityString,
+        article.hasOperations,
+        options,
+      ),
       articleId: article.id,
     };
   });
 
-  return { kind: "opening_stock", rows: result, summary: summarize(result) };
+  return { kind: "opening_stock", rows: result, summary: openingSummary(result) };
 }
 
 function diffOpeningStockpile(
   rows: readonly NormalizedRow<"opening_stockpile">[],
   existing: ImportExistingByKind["opening_stockpile"],
+  options: ComputeDiffOptions,
 ): ImportDiff<"opening_stockpile"> {
   const byDoc = groupBy(existing.customers, (customer) => customer.docNumber);
   const byCode = byArticleCode(existing.articles);
+  const pairKey = (customerId: number, articleId: number) => `${customerId}|${articleId}`;
   const pending = new Map(
-    existing.pending.map((entry) => [`${entry.customerId}|${entry.articleId}`, entry.quantity]),
+    existing.pending.map((entry) => [pairKey(entry.customerId, entry.articleId), entry.quantity]),
+  );
+  const withOperations = new Set(
+    existing.withOperations.map((entry) => pairKey(entry.customerId, entry.articleId)),
   );
 
   const result = rows.map((row): OpeningStockpileDiffRow => {
@@ -844,15 +993,22 @@ function diffOpeningStockpile(
     if (error) errors.push(error);
     if (found.customer === undefined || article === undefined) return failed(errors);
 
-    const current = pending.get(`${found.customer.id}|${article.id}`) ?? "0";
+    const key = pairKey(found.customer.id, article.id);
     return {
-      ...openingValues(row, current, row.record.quantity, toQuantityString),
+      ...openingValues(
+        row,
+        pending.get(key) ?? "0",
+        row.record.quantity,
+        toQuantityString,
+        withOperations.has(key),
+        options,
+      ),
       customerId: found.customer.id,
       articleId: article.id,
     };
   });
 
-  return { kind: "opening_stockpile", rows: result, summary: summarize(result) };
+  return { kind: "opening_stockpile", rows: result, summary: openingSummary(result) };
 }
 
 // ---------------------------------------------------------------------------
@@ -871,16 +1027,23 @@ function diffOpeningStockpile(
  *
  * Article and supplier codes are compared trimmed and without case (`codeKey`) everywhere;
  * a code that more than one existing article has is `ambiguous_article`.
+ *
+ * Category, supplier and price list names resolve to ids here (`names.ts`); a name more than
+ * one record has is `ambiguous_category` / `ambiguous_supplier` / `ambiguous_price_list`.
+ * Opening balances that already have operations are `has_operations` unless `options` says
+ * to replace them.
  */
 export function computeDiff<K extends ImportKind>(
   kind: K,
   rows: readonly NormalizedRow<K>[],
   existing: ImportExistingByKind[K],
+  options?: ComputeDiffOptions,
 ): ImportDiff<K>;
 export function computeDiff(
   kind: ImportKind,
   rows: readonly NormalizedRow[],
   existing: ImportExistingByKind[ImportKind],
+  options: ComputeDiffOptions = {},
 ): ImportDiff {
   // The overload ties `rows` and `existing` to `kind`; here they are narrowed by hand.
   const as = <K extends ImportKind>() => ({
@@ -902,15 +1065,15 @@ export function computeDiff(
     }
     case "opening_account_balances": {
       const input = as<"opening_account_balances">();
-      return diffOpeningAccountBalances(input.rows, input.existing);
+      return diffOpeningAccountBalances(input.rows, input.existing, options);
     }
     case "opening_stock": {
       const input = as<"opening_stock">();
-      return diffOpeningStock(input.rows, input.existing);
+      return diffOpeningStock(input.rows, input.existing, options);
     }
     case "opening_stockpile": {
       const input = as<"opening_stockpile">();
-      return diffOpeningStockpile(input.rows, input.existing);
+      return diffOpeningStockpile(input.rows, input.existing, options);
     }
   }
 }

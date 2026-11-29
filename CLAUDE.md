@@ -56,6 +56,7 @@ Principio central: **todo saldo es la suma de movimientos**. Nunca guardar "stoc
 - `docs/MODELO-DATOS.md` — borrador de tablas.
 - `docs/IDEAS.md` — features nuevas que Ábaco no tiene (a completar).
 - `docs/PREGUNTAS-CLIENTE.md` — lo que hay que preguntar en el relevamiento.
+- `docs/ARCA.md` — facturación electrónica: autorizador mock y cliente WSAA + WSFE (apagado), qué falta verificar y cómo activar homologación.
 - `docs/PLAN-VUELTA-1.md` — tareas de la Vuelta 1 (demo del MVP) con criterio de terminado.
 - `docs/DECISIONES.md` — decisiones tomadas donde los docs eran ambiguos.
 

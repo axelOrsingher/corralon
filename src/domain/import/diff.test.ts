@@ -12,6 +12,7 @@ import { textSheet } from "./test-fixtures";
 function article(overrides: Partial<ExistingArticle> & Pick<ExistingArticle, "id" | "code">): ExistingArticle {
   return {
     description: `Artículo ${overrides.code}`,
+    categoryId: null,
     category: null,
     unit: "u",
     supplierId: null,
@@ -41,15 +42,28 @@ describe("computeDiff: articles", () => {
         id: 1,
         code: "CEM001",
         description: "Cemento x 50 kg",
+        categoryId: 1,
         category: "Cementos",
         unit: "bag",
+        supplierId: 1,
         supplier: "Materiales SA",
         cost: "100.00",
       }),
-      article({ id: 2, code: "ARE001", description: "Arena fina", category: "Áridos", unit: "m3", cost: "200.00" }),
+      article({
+        id: 2,
+        code: "ARE001",
+        description: "Arena fina",
+        categoryId: 2,
+        category: "Áridos",
+        unit: "m3",
+        cost: "200.00",
+      }),
     ],
-    categories: ["Cementos", "Áridos"],
-    suppliers: ["Materiales SA"],
+    categories: [
+      { id: 1, name: "Cementos" },
+      { id: 2, name: "Áridos" },
+    ],
+    suppliers: [{ id: 1, name: "Materiales SA" }],
   };
 
   it("classifies new, changed, unchanged and error rows", () => {
@@ -135,7 +149,12 @@ describe("computeDiff: articles", () => {
   it("importing the same file again leaves everything unchanged", () => {
     const first = computeDiff("articles", normalizeRows("articles", sheet, mapping).rows, existing);
 
-    // What the importer would have written after applying the first diff.
+    // What the importer would have written after applying the first diff: the new categories
+    // and suppliers get ids, and the articles point at them.
+    const newCategories = first.summary.newCategories.map((name, index) => ({ id: 50 + index, name }));
+    const newSuppliers = first.summary.newSuppliers.map((name, index) => ({ id: 60 + index, name }));
+    const idOf = (created: { id: number; name: string }[], id: number | null, name: string | null) =>
+      id ?? created.find((entity) => entity.name === name)?.id ?? null;
     const applied = first.rows.flatMap((row, index) =>
       row.after === null
         ? []
@@ -143,14 +162,16 @@ describe("computeDiff: articles", () => {
             article({
               ...row.after,
               id: row.articleId ?? 100 + index,
+              categoryId: idOf(newCategories, row.after.categoryId, row.after.category),
+              supplierId: idOf(newSuppliers, row.after.supplierId, row.after.supplier),
               vatRate: `${row.after.vatRate}.00`.replace(".5.00", ".50"),
             }),
           ],
     );
     const second = computeDiff("articles", normalizeRows("articles", sheet, mapping).rows, {
       articles: applied,
-      categories: [...existing.categories, ...first.summary.newCategories],
-      suppliers: [...existing.suppliers, ...first.summary.newSuppliers],
+      categories: [...existing.categories, ...newCategories],
+      suppliers: [...existing.suppliers, ...newSuppliers],
     });
 
     expect(statuses(second)).toEqual(["unchanged", "unchanged", "unchanged", "error"]);
@@ -289,6 +310,7 @@ describe("computeDiff: customers", () => {
     address: null,
     phone: null,
     email: null,
+    priceListId: null,
     priceList: null,
     ...overrides,
   });
@@ -324,7 +346,10 @@ describe("computeDiff: customers", () => {
       customer({ id: 3, legalName: "Uno", docType: "cuit", docNumber: "27312223339" }),
       customer({ id: 4, legalName: "Otro", docType: "cuit", docNumber: "27312223339" }),
     ],
-    priceLists: ["Contado", "Mayorista"],
+    priceLists: [
+      { id: 1, name: "Contado" },
+      { id: 2, name: "Mayorista" },
+    ],
   };
 
   it("matches by document and validates against the existing data", () => {
@@ -394,11 +419,11 @@ describe("computeDiff: opening balances", () => {
     ).rows;
     const diff = computeDiff("opening_account_balances", rows, {
       customers: [
-        { id: 1, docNumber: "30712345671", balance: "0.00" },
-        { id: 2, docNumber: "20284561237", balance: "-45000.00" },
-        { id: 3, docNumber: "31222333", balance: "200.00" },
-        { id: 5, docNumber: "27312223339", balance: "0.00" },
-        { id: 6, docNumber: null, balance: "0.00" },
+        { id: 1, docNumber: "30712345671", balance: "0.00", hasOperations: false },
+        { id: 2, docNumber: "20284561237", balance: "-45000.00", hasOperations: false },
+        { id: 3, docNumber: "31222333", balance: "200.00", hasOperations: false },
+        { id: 5, docNumber: "27312223339", balance: "0.00", hasOperations: false },
+        { id: 6, docNumber: null, balance: "0.00", hasOperations: false },
       ],
     });
 
@@ -428,8 +453,8 @@ describe("computeDiff: opening balances", () => {
       { code: 0, quantity: 1 },
     ).rows;
     const stock = [
-      { id: 1, code: "CEM001", stock: "0.000" },
-      { id: 2, code: "ARE001", stock: "20.000" },
+      { id: 1, code: "CEM001", stock: "0.000", hasOperations: false },
+      { id: 2, code: "ARE001", stock: "20.000", hasOperations: false },
     ];
     const first = computeDiff("opening_stock", rows, { articles: stock });
 
@@ -474,6 +499,7 @@ describe("computeDiff: opening balances", () => {
         { customerId: 1, articleId: 11, quantity: "12.500" },
         { customerId: 2, articleId: 10, quantity: "80.000" },
       ],
+      withOperations: [],
     });
 
     expect(statuses(diff)).toEqual(["new", "unchanged", "changed", "error"]);
@@ -615,6 +641,7 @@ describe("computeDiff: review fixes", () => {
             address: null,
             phone: null,
             email: null,
+            priceListId: null,
             priceList: null,
           },
         ],
@@ -633,8 +660,269 @@ describe("computeDiff: review fixes", () => {
     const diff = computeDiff(
       "opening_stock",
       normalizeRows("opening_stock", textSheet([["cem001", "10"]]), { code: 0, quantity: 1 }).rows,
-      { articles: [{ id: 1, code: "CEM001", stock: "4.000" }] },
+      { articles: [{ id: 1, code: "CEM001", stock: "4.000", hasOperations: false }] },
     );
     expect(diff.rows[0]).toMatchObject({ status: "changed", articleId: 1, delta: "6.000" });
+  });
+});
+
+describe("computeDiff: names resolve to ids", () => {
+  const mapping = { code: 0, description: 1, category: 2, supplier: 3 };
+  const existing: ImportExistingByKind["articles"] = {
+    articles: [
+      article({ id: 1, code: "A1", description: "Uno", supplierId: 2, supplier: "ACME SA" }),
+      article({ id: 2, code: "A2", description: "Dos", categoryId: 6, category: "PINTURAS" }),
+      article({ id: 3, code: "A3", description: "Tres", supplierId: 1, supplier: "Acme SA" }),
+    ],
+    categories: [
+      { id: 5, name: "Pinturas" },
+      { id: 6, name: "PINTURAS" },
+      { id: 7, name: "Cementos" },
+    ],
+    suppliers: [
+      { id: 1, name: "Acme SA" },
+      { id: 2, name: "ACME SA" },
+      { id: 3, name: "Canteras Serranas SRL" },
+    ],
+  };
+
+  it("a supplier or category name two records share is an error naming both", () => {
+    const sheet = textSheet([
+      ["A1", "Uno", "", "acme sa"],
+      ["A2", "Dos", "pinturas", ""],
+      ["N1", "Nuevo", "Cementos", "Proveedor Nuevo"],
+      ["N2", "Nuevo 2", "Rubro Nuevo", "acme sa"],
+    ]);
+    const diff = computeDiff("articles", normalizeRows("articles", sheet, mapping).rows, existing);
+
+    expect(statuses(diff)).toEqual(["error", "error", "new", "error"]);
+    expect(diff.rows[0]?.errors).toEqual([
+      {
+        code: "ambiguous_supplier",
+        field: "supplier",
+        params: { value: "acme sa", names: "Acme SA, ACME SA" },
+      },
+    ]);
+    expect(diff.rows[1]?.errors[0]).toMatchObject({
+      code: "ambiguous_category",
+      params: { names: "Pinturas, PINTURAS" },
+    });
+    // The new row gets the existing category's id; the new supplier has none yet.
+    expect(diff.rows[2]?.after).toMatchObject({
+      categoryId: 7,
+      category: "Cementos",
+      supplierId: null,
+      supplier: "Proveedor Nuevo",
+    });
+    // A row in error registers nothing to create ("Rubro Nuevo" is not created).
+    expect(diff.summary).toMatchObject({ newCategories: [], newSuppliers: ["Proveedor Nuevo"] });
+  });
+
+  it("re-importing with colliding names is a no-op: unreferenced names keep their ids", () => {
+    const sheet = textSheet([
+      ["A1", "Uno", "", ""],
+      ["A3", "Tres", "", "Canteras Serranas SRL"],
+    ]);
+    const rows = normalizeRows("articles", sheet, mapping).rows;
+    const first = computeDiff("articles", rows, existing);
+    expect(statuses(first)).toEqual(["unchanged", "changed"]);
+    // Article 1 keeps the second "ACME SA": the name is never resolved back.
+    expect(first.rows[0]?.after).toMatchObject({ supplierId: 2, supplier: "ACME SA" });
+    expect(first.rows[1]).toMatchObject({
+      after: { supplierId: 3 },
+      changes: [{ field: "supplier", old: "Acme SA", new: "Canteras Serranas SRL" }],
+    });
+
+    const applied = existing.articles.map((item) =>
+      item.id === 3 ? { ...item, supplierId: 3, supplier: "Canteras Serranas SRL" } : item,
+    );
+    const second = computeDiff("articles", rows, { ...existing, articles: applied });
+    expect(statuses(second)).toEqual(["unchanged", "unchanged"]);
+  });
+
+  it("customers: a price list name two lists share is ambiguous; others resolve to the id", () => {
+    const customer: ExistingCustomer = {
+      id: 1,
+      legalName: "Cliente Uno",
+      docType: "cuit",
+      docNumber: "30712345671",
+      vatCondition: "vat_registered",
+      address: null,
+      phone: null,
+      email: null,
+      priceListId: 3,
+      priceList: "CONTADO",
+    };
+    const priceLists = [
+      { id: 1, name: "Contado" },
+      { id: 2, name: "Mayorista" },
+      { id: 3, name: "CONTADO" },
+    ];
+    const rows = normalizeRows(
+      "customers",
+      textSheet([
+        ["Cliente Uno", "30-71234567-1", "contado", "RI"],
+        ["Cliente Dos", "20-28456123-7", "MAYORISTA", "CF"],
+      ]),
+      { legal_name: 0, doc_number: 1, price_list: 2, vat_condition: 3 },
+    ).rows;
+    const diff = computeDiff("customers", rows, { customers: [customer], priceLists });
+    expect(diff.rows[0]).toMatchObject({
+      status: "error",
+      errors: [
+        {
+          code: "ambiguous_price_list",
+          field: "price_list",
+          params: { value: "contado", names: "Contado, CONTADO" },
+        },
+      ],
+    });
+    expect(diff.rows[1]).toMatchObject({
+      status: "new",
+      after: { priceListId: 2, priceList: "Mayorista" },
+    });
+
+    // Without the price list column the customer keeps list 3: unchanged, twice.
+    const withoutList = normalizeRows("customers", textSheet([["Cliente Uno", "30-71234567-1"]]), {
+      legal_name: 0,
+      doc_number: 1,
+    }).rows;
+    const again = computeDiff("customers", withoutList, { customers: [customer], priceLists });
+    expect(again.rows[0]).toMatchObject({ status: "unchanged", after: { priceListId: 3 } });
+  });
+});
+
+describe("computeDiff: new names similar to existing ones", () => {
+  it("warns on the rows and lists them in the summary", () => {
+    const rows = normalizeRows(
+      "articles",
+      textSheet([
+        ["N1", "Uno", "Cemento", "ACME S.R.L."],
+        ["N2", "Dos", "", "Coralon del Norte"],
+        ["N3", "Tres", "Sud", ""],
+        ["N4", "Cuatro", "", "Otra Empresa Distinta"],
+      ]),
+      { code: 0, description: 1, category: 2, supplier: 3 },
+    ).rows;
+    const diff = computeDiff("articles", rows, {
+      articles: [],
+      categories: [
+        { id: 1, name: "Cementos" },
+        { id: 2, name: "Sur" },
+      ],
+      suppliers: [
+        { id: 1, name: "Acme S.A." },
+        { id: 2, name: "Corralón del Norte SRL" },
+      ],
+    });
+
+    expect(statuses(diff)).toEqual(["new", "new", "new", "new"]);
+    expect(diff.rows[0]?.warnings).toEqual([
+      { code: "similar_name_exists", field: "category", params: { name: "Cemento", existing: "Cementos" } },
+      { code: "similar_name_exists", field: "supplier", params: { name: "ACME S.R.L.", existing: "Acme S.A." } },
+    ]);
+    expect(diff.rows[1]?.warnings).toEqual([
+      {
+        code: "similar_name_exists",
+        field: "supplier",
+        params: { name: "Coralon del Norte", existing: "Corralón del Norte SRL" },
+      },
+    ]);
+    // "Sud" / "Sur": too short to compare by distance. A different name: nothing.
+    expect(diff.rows[2]?.warnings).toEqual([]);
+    expect(diff.rows[3]?.warnings).toEqual([]);
+    expect(diff.summary.similarNames).toEqual([
+      { field: "category", name: "Cemento", existing: ["Cementos"] },
+      { field: "supplier", name: "ACME S.R.L.", existing: ["Acme S.A."] },
+      { field: "supplier", name: "Coralon del Norte", existing: ["Corralón del Norte SRL"] },
+    ]);
+  });
+});
+
+describe("computeDiff: opening balances with operations", () => {
+  const accountRows = normalizeRows(
+    "opening_account_balances",
+    textSheet([
+      ["30-71234567-1", "1.000,00"],
+      ["20-28456123-7", "500,00"],
+      ["31222333", "200,00"],
+    ]),
+    { doc_number: 0, amount: 1 },
+  ).rows;
+  const accounts = {
+    customers: [
+      // Has an invoice: the file would replace it.
+      { id: 1, docNumber: "30712345671", balance: "1500.00", hasOperations: true },
+      // Has operations, but the file says what it already has: nothing to do.
+      { id: 2, docNumber: "20284561237", balance: "500.00", hasOperations: true },
+      { id: 3, docNumber: "31222333", balance: "0.00", hasOperations: false },
+    ],
+  };
+
+  it("is an error by default, and unchanged rows stay unchanged", () => {
+    const diff = computeDiff("opening_account_balances", accountRows, accounts);
+    expect(statuses(diff)).toEqual(["error", "unchanged", "new"]);
+    expect(diff.rows[0]).toMatchObject({
+      customerId: 1,
+      current: "1500.00",
+      target: "1000.00",
+      delta: "-500.00",
+      replacesOperations: true,
+      errors: [{ code: "has_operations", field: null }],
+    });
+    expect(diff.summary).toMatchObject({ error: 1, withOperations: 1 });
+  });
+
+  it("with the explicit option it is a warning and the delta applies", () => {
+    const diff = computeDiff("opening_account_balances", accountRows, accounts, {
+      replaceBalancesWithOperations: true,
+    });
+    expect(statuses(diff)).toEqual(["changed", "unchanged", "new"]);
+    expect(diff.rows[0]).toMatchObject({
+      delta: "-500.00",
+      errors: [],
+      warnings: [{ code: "replaces_operations" }],
+    });
+    expect(diff.summary).toMatchObject({ error: 0, withOperations: 1, withWarnings: 1 });
+  });
+
+  it("stock and stockpile follow the same rule", () => {
+    const stock = computeDiff(
+      "opening_stock",
+      normalizeRows("opening_stock", textSheet([["CEM001", "10"], ["ARE001", "5"]]), {
+        code: 0,
+        quantity: 1,
+      }).rows,
+      {
+        articles: [
+          { id: 1, code: "CEM001", stock: "4.000", hasOperations: true },
+          { id: 2, code: "ARE001", stock: "4.000", hasOperations: false },
+        ],
+      },
+    );
+    expect(statuses(stock)).toEqual(["error", "changed"]);
+
+    const stockpile = computeDiff(
+      "opening_stockpile",
+      normalizeRows(
+        "opening_stockpile",
+        textSheet([
+          ["30-71234567-1", "CEM001", "10"],
+          ["30-71234567-1", "ARE001", "10"],
+        ]),
+        { doc_number: 0, code: 1, quantity: 2 },
+      ).rows,
+      {
+        customers: [{ id: 1, docNumber: "30712345671" }],
+        articles: [
+          { id: 10, code: "CEM001" },
+          { id: 11, code: "ARE001" },
+        ],
+        pending: [{ customerId: 1, articleId: 10, quantity: "3.000" }],
+        withOperations: [{ customerId: 1, articleId: 10 }],
+      },
+    );
+    expect(statuses(stockpile)).toEqual(["error", "new"]);
+    expect(stockpile.summary.withOperations).toBe(1);
   });
 });

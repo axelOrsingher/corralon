@@ -546,6 +546,17 @@ export const es = {
       price_list_not_found: "No existe la lista de precios \"{value}\".",
       vat_condition_required: "Un cliente nuevo con CUIT necesita la condición de IVA.",
       cuit_required: "Esa condición de IVA necesita un CUIT.",
+      ambiguous_supplier:
+        "Hay más de un proveedor que se llama «{value}» ({names}); no se sabe cuál es. Unificalos o cambiale el nombre a uno antes de importar.",
+      ambiguous_category:
+        "Hay más de un rubro que se llama «{value}» ({names}); no se sabe cuál es. Unificalos o cambiale el nombre a uno antes de importar.",
+      ambiguous_price_list:
+        "Hay más de una lista de precios que se llama «{value}» ({names}); no se sabe cuál es. Cambiale el nombre a una antes de importar.",
+      has_operations:
+        "Este saldo ya tiene operaciones en el sistema (comprobantes, cobros, entregas o ajustes). El archivo lo reemplazaría y esas operaciones dejarían de verse en el saldo, así que no se importa. Si de verdad querés reemplazarlo, marcá «Reemplazar el saldo aunque ya tenga operaciones».",
+      text_too_long: "Admite hasta {max} caracteres.",
+      generic_customer_protected:
+        "Es el cliente genérico «Consumidor Final»: no se le puede cambiar el nombre ni la condición de IVA.",
     },
     /** One message per `ImportRowWarningCode`. */
     rowWarnings: {
@@ -554,6 +565,10 @@ export const es = {
         "Se encontró por nuestro código el artículo {code}, que es del proveedor {supplier}, no del elegido. Se le actualiza el costo igual: revisá que sea el mismo artículo.",
       possible_duplicate_customer:
         "Ya hay un cliente \"{name}\" cargado sin documento; puede ser el mismo. No se unen: revisalo después de importar.",
+      similar_name_exists:
+        "Se va a crear «{name}», pero ya existe uno muy parecido ({existing}). Si es el mismo, corregí el nombre en el archivo para no duplicarlo.",
+      replaces_operations:
+        "Este saldo ya tiene operaciones en el sistema: se reemplaza igual, con un ajuste por la diferencia.",
     },
     templates: {
       dataSheet: "Datos",
@@ -682,6 +697,237 @@ export const es = {
       },
     },
   },
+  /** Admin importer screen (/admin/importar, T09). */
+  importer: {
+    title: "Importar",
+    description:
+      "Cargá artículos, listas de precios de proveedores, clientes y saldos iniciales desde un Excel o un CSV. Primero ves qué va a cambiar y después confirmás.",
+    invalidInput: "No se pudieron leer los datos del formulario. Volvé a intentarlo.",
+    noFile: "Elegí un archivo.",
+    templateNotFound: "Esa plantilla no existe.",
+    /** Joins the last item of a list: "Código y Descripción". */
+    and: " y ",
+    steps: {
+      label: "Pasos de la importación",
+      kind: "Qué importar",
+      file: "Archivo",
+      mapping: "Columnas",
+      preview: "Vista previa",
+      result: "Listo",
+    },
+    kinds: {
+      title: "¿Qué querés importar?",
+      choose: "Elegir",
+      templates: "Plantilla:",
+      xlsx: "Excel",
+      csv: "CSV",
+      descriptions: {
+        articles:
+          "Alta y modificación de artículos: código, descripción, rubro, unidad, proveedor, IVA y costo. Los rubros y proveedores que no existan se crean.",
+        supplier_price_list:
+          "Actualiza el costo de los artículos de un proveedor con su lista. Las listas por margen se recalculan y todo queda en el historial de precios.",
+        customers:
+          "Alta y modificación de clientes: CUIT o DNI, condición de IVA, contacto y lista de precios.",
+        opening_account_balances:
+          "Saldo de cuenta corriente de cada cliente al empezar a usar el sistema.",
+        opening_stock: "Stock de cada artículo al empezar a usar el sistema.",
+        opening_stockpile: "Lo que cada cliente ya pagó y todavía no retiró, por artículo.",
+      },
+      openingNote:
+        "Es para la carga inicial, antes de empezar a operar con el sistema. El archivo dice el saldo FINAL de cada uno y reemplaza al que hay ahora: se carga la diferencia como movimiento de apertura, así que importar dos veces el mismo archivo no duplica nada. Un saldo que ya tiene operaciones (comprobantes, cobros, entregas, ajustes) no se reemplaza, salvo que lo pidas en la vista previa.",
+    },
+    file: {
+      title: "Elegí el archivo",
+      label: "Archivo Excel (.xlsx) o CSV, hasta {maxMb} MB",
+      reading: "Leyendo el archivo…",
+      tooLarge: "El archivo pesa más de {maxMb} MB.",
+      selected: "{name} · {format} · {rows} filas de datos · títulos en la fila {row}",
+      sheet: "Hoja",
+      sheetOption: "{name} ({count} filas)",
+      hiddenSheetOption: "{name} ({count} filas, oculta)",
+      headerRow: "Fila de títulos",
+      headerRowHint: "La detectamos sola; cambiala si los títulos están en otra fila.",
+      delimiter: "Separador del CSV",
+      delimiters: {
+        semicolon: "Punto y coma (;)",
+        comma: "Coma (,)",
+        tab: "Tabulación",
+      },
+      reread: "Volver a leer",
+      headers: "Títulos encontrados: {headers}",
+      continue: "Continuar",
+      back: "Volver",
+    },
+    mapping: {
+      title: "¿Qué columna es cada dato?",
+      hint: "Propusimos una columna para cada dato según los títulos del archivo. Revisala y corregila si hace falta.",
+      field: "Dato",
+      column: "Columna del archivo",
+      samples: "Ejemplos",
+      required: "Obligatorio",
+      oneOf: "Al menos uno de los códigos",
+      unassigned: "— Sin asignar —",
+      columnOption: "{letter}: {header}",
+      untitled: "(sin título)",
+      missingRequired: "Falta elegir la columna de: {fields}.",
+      missingOneOf: "Elegí la columna de al menos uno de estos datos: {fields}.",
+      sameColumn: "{fields} apuntan a la misma columna.",
+      supplier: "Proveedor de la lista",
+      chooseSupplier: "— Elegí el proveedor —",
+      vatQuestion: "¿Los costos del archivo incluyen IVA?",
+      vatYes: "Sí, incluyen IVA (se descuenta según la alícuota de cada artículo)",
+      vatNo: "No, son sin IVA",
+      vatSuggested: "Lo deducimos del título «{header}». Revisalo.",
+      vatUnknown: "El título de la columna no lo dice: elegí una opción.",
+      decimalQuestion: "¿Qué separador decimal usa la columna «{header}»?",
+      decimalSamples: "Ejemplos del archivo: {samples}",
+      decimalComma: "Coma: 1.250,50",
+      decimalDot: "Punto: 1,250.50",
+      fileColumns: "Columnas del archivo",
+      preview: "Ver vista previa",
+      previewing: "Calculando…",
+    },
+    preview: {
+      title: "Vista previa",
+      total: "Filas leídas",
+      skipped: "Se saltearon {count} filas vacías o títulos de sección.",
+      average: "Variación promedio del costo: {pct}",
+      newCategories: "Rubros que se van a crear: {names}",
+      newSuppliers: "Proveedores que se van a crear: {names}",
+      similar: {
+        title: "Revisá antes de confirmar: estos nombres nuevos se parecen a otros que ya existen",
+        category: "Rubro nuevo «{name}»: ya existe uno muy parecido ({existing}).",
+        supplier: "Proveedor nuevo «{name}»: ya existe uno muy parecido ({existing}).",
+        hint: "Si son el mismo, corregí el nombre en el archivo y volvé a cargarlo; si no, se crean como nuevos.",
+      },
+      operations: {
+        replace: "Reemplazar el saldo aunque ya tenga operaciones",
+        warningOne:
+          "1 fila es de un saldo que ya tiene operaciones en el sistema (comprobantes, cobros, entregas o ajustes). Por defecto no se importa.",
+        warning:
+          "{count} filas son de saldos que ya tienen operaciones en el sistema (comprobantes, cobros, entregas o ajustes). Por defecto no se importan.",
+        replaceWarning:
+          "Si marcás la opción, esos saldos quedan iguales a los del archivo con un ajuste por la diferencia: lo que pasó después de la carga inicial deja de verse en el saldo. Usala solo si el archivo está al día.",
+      },
+      columns: {
+        row: "Fila",
+        record: "Registro",
+        change: "Antes → después",
+        variation: "Variación",
+        messages: "Observaciones",
+      },
+      empty: "No hay filas en este grupo.",
+      limited: "Se muestran las primeras {shown} de {total} filas de este grupo.",
+      page: "Página {page} de {pages}",
+      previous: "Anterior",
+      next: "Siguiente",
+      noValue: "—",
+      missing: {
+        title: "Artículos del proveedor que no vienen en el archivo ({count})",
+        hint: "No se les hace nada. Puede que estén discontinuados o que el proveedor les haya cambiado el código.",
+        limited: "Se muestran los primeros {shown}.",
+      },
+      errorsSkipped: "Las {count} filas con error no se importan.",
+      errorsSkippedOne: "La fila con error no se importa.",
+      abortOnErrors: "Si hay filas con error, no importar nada",
+      nothingToChange: "El archivo coincide con lo que ya está cargado: no hay nada para cambiar.",
+      recomputed:
+        "Al confirmar se vuelve a leer el archivo y a comparar con los datos de ese momento; todo se aplica junto o no se aplica nada.",
+      confirm: "Confirmar importación",
+      confirmNothing: "Registrar la importación sin cambios",
+      confirming: "Importando…",
+      backToMapping: "Volver a las columnas",
+      recompute: "Volver a calcular la vista previa",
+    },
+    result: {
+      title: "Importación terminada",
+      applied: "Filas aplicadas: {count}",
+      unchanged: "Sin cambios: {count}",
+      skipped: "Filas con error que no se importaron: {count}",
+      unmatched: "Filas que no son artículos nuestros (ignoradas): {count}",
+      historyRows: "Cambios de costo y precio en el historial: {count}",
+      movements: "Movimientos de apertura: {count}",
+      nothing: "No había nada para cambiar; la importación quedó registrada en el historial.",
+      links: {
+        articles: "Ver artículos",
+        supplier: "Ver artículos del proveedor",
+        customers: "Ver clientes",
+        stockpiles: "Ver acopios",
+      },
+      another: "Importar otro archivo",
+    },
+    history: {
+      title: "Importaciones anteriores",
+      empty: "Todavía no hay importaciones.",
+      columns: {
+        date: "Fecha",
+        user: "Usuario",
+        kind: "Qué se importó",
+        file: "Archivo",
+        result: "Resultado",
+      },
+      counts: "{total} filas: {new} nuevas, {changed} cambian, {unchanged} sin cambios, {error} con error",
+      unmatched: ", {unmatched} no encontradas",
+      noDetail: "{total} filas",
+      noValue: "—",
+    },
+    units: {
+      u: "Unidad",
+      bag: "Bolsa",
+      m3: "m³",
+      m2: "m²",
+      m: "Metro",
+      kg: "Kilogramo",
+      bar: "Barra",
+      l: "Litro",
+    },
+  },
+  /** Electronic invoicing (src/server/arca, T13). */
+  arca: {
+    /** Why ARCA could not authorize now; the document stays pending CAE. */
+    unavailableReasons: {
+      timeout: "ARCA no respondió a tiempo.",
+      network: "No hay conexión con ARCA.",
+      response_interrupted:
+        "Se cortó la conexión mientras ARCA respondía. Puede haber autorizado el comprobante: se consulta antes de reintentar.",
+      http_error: "El servicio de ARCA respondió con un error.",
+      wsaa_already_authenticated:
+        "ARCA tiene un ticket de acceso vigente que este sistema perdió. Se puede volver a pedir cuando venza (hasta 12 horas).",
+      wsaa_fault:
+        "ARCA rechazó el certificado o la autenticación. Revisá el certificado y la configuración.",
+      wsfe_fault: "El servicio de facturación de ARCA rechazó el pedido o la autenticación.",
+      service_error: "ARCA tiene un problema interno. Probá de nuevo en unos minutos.",
+      invalid_response: "ARCA respondió algo que no se pudo interpretar.",
+      mock_failure: "Falla simulada de ARCA (modo demo).",
+    },
+    pendingCae:
+      "La factura quedó pendiente de CAE: se va a reintentar. No se entrega al cliente hasta que tenga CAE.",
+    rejected: "ARCA rechazó el comprobante.",
+    /** Messages of the mock authorizer (demo); they imitate ARCA's. */
+    mockErrors: {
+      number_out_of_sequence:
+        "El número del comprobante no se corresponde con el próximo a autorizar ({expected}).",
+      issue_date_before_last:
+        "La fecha del comprobante ({date}) es anterior a la del último comprobante autorizado ({last}).",
+      issue_date_out_of_range:
+        "La fecha del comprobante ({date}) no puede estar a más de {days} días de hoy ({today}).",
+      total_mismatch:
+        "El importe total no es la suma del neto, lo no gravado, lo exento, el IVA y los tributos.",
+      net_mismatch: "El importe neto no coincide con la suma de las bases imponibles de IVA.",
+      vat_total_mismatch: "El IVA total no coincide con la suma del IVA por alícuota.",
+      vat_line_mismatch: "El IVA de una alícuota no coincide con la base imponible por la alícuota.",
+      class_a_requires_cuit: "Un comprobante A requiere que el receptor se identifique con CUIT.",
+      receptor_condition_invalid:
+        "La condición frente al IVA del receptor no es válida para la clase de comprobante.",
+      associated_voucher_required:
+        "Una nota de crédito o de débito requiere informar el comprobante asociado.",
+      associated_voucher_invalid:
+        "El comprobante asociado no es válido (letra, tipo o fecha posterior al comprobante).",
+      invoice_with_associated_voucher: "Una factura no lleva comprobante asociado.",
+      invalid_doc_number: "El número de documento del receptor no es válido.",
+      injected: "Rechazo simulado de ARCA (modo demo).",
+    },
+  },
   /** One message per `DomainErrorCode` (src/domain/errors.ts). */
   domainErrors: {
     invalid_number: "\"{value}\" no es un número válido.",
@@ -731,6 +977,41 @@ export const es = {
     price_list_not_fixed:
       "El precio de una lista por margen se calcula solo a partir del costo; no se puede cargar a mano.",
     company_not_configured: "Todavía no están cargados los datos de la empresa.",
+    import_preview_stale:
+      "Los datos cambiaron desde la vista previa (o esta importación ya se aplicó). Volvé a calcular la vista previa antes de confirmar.",
+    import_has_errors:
+      "El archivo tiene {count} filas con error y elegiste no importar nada si hay errores. Corregí el archivo o desmarcá esa opción.",
+    import_vat_question_required: "Indicá si los costos del archivo incluyen IVA.",
+    import_decimal_separator_required:
+      "Indicá el separador decimal de la columna «{field}».",
+    import_supplier_required: "Elegí el proveedor de la lista.",
+    document_not_found: "No encontramos ese comprobante.",
+    customer_inactive: "El cliente «{name}» está inactivo. Reactivalo o elegí otro.",
+    article_inactive: "El artículo {code} está inactivo.",
+    article_without_price:
+      "El artículo {code} no tiene precio en la lista {list}. Cargale un precio o escribí el precio a mano.",
+    invalid_date:
+      "La fecha no es válida. Un presupuesto o remito puede tener fecha de hasta 30 días antes o después de hoy; una factura o nota de crédito lleva la fecha de hoy.",
+    invalid_conversion: "Este comprobante no se puede pasar a ese tipo de comprobante.",
+    conversion_item_not_found: "Ese ítem no pertenece al comprobante de origen.",
+    /** `{remaining}` arrives already formatted for es-AR. */
+    conversion_quantity_exceeded:
+      "Del artículo {code} queda {remaining} para pasar a este comprobante.",
+    nothing_left_to_convert: "No queda nada de este comprobante para pasar a ese tipo.",
+    document_type_not_available:
+      "Los pedidos y las notas de débito todavía no están disponibles.",
+    derived_document_customer_locked:
+      "Un comprobante hecho a partir de otro mantiene el cliente del original. Para otro cliente, armá un comprobante nuevo.",
+    derived_document_item_locked:
+      "En un comprobante hecho a partir de otro solo se pueden cambiar cantidades o quitar renglones: no se agregan artículos y precio, bonificación, alícuota y descripción quedan como en el original.",
+    document_notes_too_long: "Las observaciones admiten hasta {max} caracteres.",
+    invalid_date_filter: "La fecha del filtro no es válida (tiene que ser un día existente).",
+    fiscal_customer_cuit_required:
+      "Un comprobante A necesita un cliente con CUIT válido. Cargale el CUIT al cliente.",
+    fiscal_associated_voucher_required:
+      "La nota de crédito o de débito tiene que indicar el comprobante que corrige.",
+    fiscal_associated_voucher_mismatch:
+      "El comprobante asociado no corresponde: tiene que ser de la misma letra y de otro tipo.",
   } satisfies Record<DomainErrorCode, string>,
 } as const;
 

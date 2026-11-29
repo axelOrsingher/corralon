@@ -276,8 +276,9 @@ export interface ArticleInput {
 
 type ArticleValues = Omit<ArticleInput, "cost"> & { cost: string };
 
-const MAX_CODE_LENGTH = 40;
-const MAX_DESCRIPTION_LENGTH = 200;
+/** Also enforced by the importer (imports.ts) on the rows it creates or updates. */
+export const MAX_CODE_LENGTH = 40;
+export const MAX_DESCRIPTION_LENGTH = 200;
 
 async function normalizeInput(db: Db, input: ArticleInput): Promise<ArticleValues> {
   const code = input.code.trim().toUpperCase();
@@ -329,8 +330,8 @@ async function assertCodeAvailable(db: Db, code: string, exceptId?: number): Pro
   if (rows.length > 0) throw new DomainError("article_code_taken", { code });
 }
 
-/** Unique index on `articles.code` (schema/catalog.ts). */
-const CODE_UNIQUE_CONSTRAINT = "articles_code_unique";
+/** Unique index on `lower(articles.code)` (schema/catalog.ts, migration 0001). */
+export const ARTICLE_CODE_UNIQUE_CONSTRAINT = "articles_code_lower_unique";
 
 /**
  * Two saves racing for the same code: the unique index stops the second one. Any other
@@ -340,7 +341,7 @@ async function translatingCodeConflict<T>(code: string, run: () => Promise<T>): 
   try {
     return await run();
   } catch (error) {
-    if (isUniqueViolation(error, CODE_UNIQUE_CONSTRAINT)) {
+    if (isUniqueViolation(error, ARTICLE_CODE_UNIQUE_CONSTRAINT)) {
       throw new DomainError("article_code_taken", { code });
     }
     throw error;

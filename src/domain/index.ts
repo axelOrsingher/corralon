@@ -1,6 +1,7 @@
 export * from "./access";
 export * from "./customer";
 export * from "./dates";
+export * from "./document-conversion";
 export * from "./document-status";
 export * from "./errors";
 export * from "./invoice-letter";

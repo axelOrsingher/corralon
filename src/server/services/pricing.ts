@@ -177,6 +177,44 @@ export async function applyArticleCost(
   return changes;
 }
 
+export interface ArticleCostUpdate {
+  articleId: number;
+  /** Null for an article created in the same transaction. */
+  oldCost: string | null;
+  /** Without VAT, canonical decimal with up to 2 decimals. */
+  newCost: string;
+}
+
+/**
+ * `applyArticleCost` for many articles at once (the importer): the price lists and the current
+ * prices are read once, and the rows are written in chunks. The caller holds the article rows
+ * locked (or created them) in `tx`. Returns the ids of the `price_history` rows written.
+ */
+export async function applyArticleCosts(
+  tx: Db,
+  updates: readonly ArticleCostUpdate[],
+  actor: Actor,
+  source: PriceHistorySource,
+): Promise<number[]> {
+  if (updates.length === 0) return [];
+  const lists = await listPriceLists(tx);
+  const currentPrices = await getCurrentPrices(
+    tx,
+    updates.map((update) => update.articleId),
+  );
+  const items: ArticlePriceChanges[] = [];
+  for (const update of updates) {
+    const changes = planCostChange({
+      oldCost: update.oldCost,
+      newCost: update.newCost,
+      currentPrices: currentPrices.get(update.articleId) ?? new Map(),
+      lists,
+    });
+    if (changes.length > 0) items.push({ articleId: update.articleId, changes });
+  }
+  return writePriceChanges(tx, items, actor, source);
+}
+
 async function lockArticle(tx: Db, articleId: number): Promise<{ id: number; cost: string }> {
   const [article] = await tx
     .select({ id: articles.id, cost: articles.cost })

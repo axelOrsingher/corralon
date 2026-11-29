@@ -184,7 +184,7 @@ describe("code conflicts raised by the database", () => {
         () => null,
         (caught: unknown) => caught,
       );
-    expect(isUniqueViolation(error, "articles_code_unique")).toBe(true);
+    expect(isUniqueViolation(error, "articles_code_lower_unique")).toBe(true);
     expect(isUniqueViolation(error, "units_code_unique")).toBe(false);
   });
 });
