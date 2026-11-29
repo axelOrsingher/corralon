@@ -322,6 +322,10 @@ describe("constraints and defaults", () => {
     await expect(
       db.insert(articles).values({ code: "DUP", description: "Second", unitId }),
     ).rejects.toThrow();
+    // Case-insensitive (migration 0001): "dup" is the same code as "DUP".
+    await expect(
+      db.insert(articles).values({ code: "dup", description: "Third", unitId }),
+    ).rejects.toThrow();
   });
 
   it("rejects a movement for an article that does not exist", async () => {
@@ -664,6 +668,157 @@ describe("append-only movement tables", () => {
 
     const rows = await db.select().from(currentStock).where(eq(currentStock.articleId, articleId));
     expect(rows).toEqual([{ articleId, quantity: "0.000" }]);
+  });
+});
+
+describe("only drafts change (migration 0002)", () => {
+  let customerId: number;
+  let articleId: number;
+  let number = 500;
+
+  beforeAll(async () => {
+    customerId = await createCustomer();
+    articleId = await createArticle();
+  });
+
+  async function createDocument(
+    values: Partial<typeof documents.$inferInsert> = {},
+  ): Promise<number> {
+    const [row] = await db
+      .insert(documents)
+      .values({
+        type: "invoice",
+        letter: "A",
+        pointOfSale: 9,
+        date: "2026-11-28",
+        customerId,
+        userId,
+        netAmount: "100.00",
+        vatAmount: "21.00",
+        total: "121.00",
+        ...values,
+      })
+      .returning({ id: documents.id });
+    await db.insert(documentItems).values({
+      documentId: row.id,
+      articleId,
+      description: "Cemento",
+      quantity: "1.000",
+      unitId,
+      unitPrice: "100.00",
+      vatRate: "21.00",
+      subtotal: "100.00",
+    });
+    return row.id;
+  }
+
+  const itemOf = async (documentId: number) =>
+    (await db.select().from(documentItems).where(eq(documentItems.documentId, documentId)))[0]!;
+
+  it("a draft and its items can be changed and deleted", async () => {
+    const id = await createDocument();
+    const item = await itemOf(id);
+    await db.update(documentItems).set({ quantity: "2.000" }).where(eq(documentItems.id, item.id));
+    await db.update(documents).set({ total: "242.00", notes: "x" }).where(eq(documents.id, id));
+    await db.delete(documentItems).where(eq(documentItems.documentId, id));
+    await db.delete(documents).where(eq(documents.id, id));
+    expect(await db.select().from(documents).where(eq(documents.id, id))).toHaveLength(0);
+  });
+
+  it("items of a document that is not a draft cannot be updated or deleted", async () => {
+    for (const status of ["issued", "pending_cae", "authorized", "voided"] as const) {
+      const isInternal = status === "issued";
+      number += 1;
+      const id = await createDocument(
+        isInternal
+          ? { type: "quote", letter: "X", status, number }
+          : { status, number, cae: status === "authorized" ? "70000000000001" : null },
+      );
+      const item = await itemOf(id);
+      await expectDbError(
+        db.update(documentItems).set({ quantity: "9.000" }).where(eq(documentItems.id, item.id)),
+        `document_items of a ${status} document cannot be changed`,
+      );
+      await expectDbError(
+        db.delete(documentItems).where(eq(documentItems.id, item.id)),
+        `document_items of a ${status} document cannot be changed`,
+      );
+    }
+  });
+
+  it("a document that is not a draft cannot be deleted nor go back to draft", async () => {
+    const id = await createDocument({ type: "quote", letter: "X", status: "issued", number: 900 });
+    await expectDbError(
+      db.delete(documents).where(eq(documents.id, id)),
+      "a issued document cannot be deleted",
+    );
+    await expectDbError(
+      db.update(documents).set({ status: "draft" }).where(eq(documents.id, id)),
+      "cannot go back to draft",
+    );
+  });
+
+  it("an issued document keeps its content; it can still be voided", async () => {
+    const id = await createDocument({ type: "quote", letter: "X", status: "issued", number: 901 });
+    for (const change of [
+      { total: "1.00" },
+      { customerId: await createCustomer() },
+      { notes: "otra cosa" },
+      { number: 999 },
+      { date: "2026-11-01" },
+      { type: "order" as const },
+    ]) {
+      await expectDbError(
+        db.update(documents).set(change).where(eq(documents.id, id)),
+        "cannot be changed",
+      );
+    }
+    await db.update(documents).set({ status: "voided" }).where(eq(documents.id, id));
+    await expectDbError(
+      db.update(documents).set({ status: "issued" }).where(eq(documents.id, id)),
+      "voided is a final status",
+    );
+  });
+
+  it("pending_cae -> authorized sets number, date and CAE; then everything is fixed", async () => {
+    const id = await createDocument({ status: "pending_cae" });
+    await expectDbError(
+      db.update(documents).set({ total: "1.00" }).where(eq(documents.id, id)),
+      "the content of a pending_cae document cannot be changed",
+    );
+    await db
+      .update(documents)
+      .set({ status: "authorized", number: 77, date: "2026-11-29", cae: "70000000000077", caeDueDate: "2026-12-09" })
+      .where(eq(documents.id, id));
+
+    for (const change of [
+      { total: "1.00" },
+      { letter: "B" as const },
+      { number: 78 },
+      { date: "2026-11-30" },
+      { cae: "70000000000078" },
+      { caeDueDate: "2026-12-31" },
+    ]) {
+      await expectDbError(
+        db.update(documents).set(change).where(eq(documents.id, id)),
+        "cannot be changed",
+      );
+    }
+    await expectDbError(
+      db.update(documents).set({ status: "voided" }).where(eq(documents.id, id)),
+      "authorized is a final status",
+    );
+    await expectDbError(
+      db.delete(documents).where(eq(documents.id, id)),
+      "a authorized document cannot be deleted",
+    );
+  });
+
+  it("a pending_cae document rejected by ARCA can be voided", async () => {
+    const id = await createDocument({ status: "pending_cae" });
+    await db.update(documents).set({ status: "voided" }).where(eq(documents.id, id));
+    const [row] = await db.select().from(documents).where(eq(documents.id, id));
+    expect(row!.status).toBe("voided");
   });
 });
 

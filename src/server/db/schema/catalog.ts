@@ -72,7 +72,8 @@ export const articles = pgTable(
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("articles_code_unique").on(t.code),
+    // Case-insensitive: "cem001" and "CEM001" are the same article (DECISIONES 41).
+    uniqueIndex("articles_code_lower_unique").on(sql`lower(${t.code})`),
     index("articles_category_id_idx").on(t.categoryId),
     index("articles_unit_id_idx").on(t.unitId),
     // Supplier price-list imports look articles up by (supplier, supplier code).

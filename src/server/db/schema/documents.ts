@@ -54,8 +54,12 @@ export const documents = pgTable(
     /** Document this one was created from (quote -> invoice, invoice -> credit note...). */
     originId: integer("origin_id").references((): AnyPgColumn => documents.id),
     isStockpile: boolean("is_stockpile").notNull().default(false),
+    /** Free text printed on the document ("entregar por la tarde"). Null when empty. */
+    notes: text("notes"),
     createdAt: createdAt(),
   },
+  // Custom SQL in migrations/0002 (Drizzle does not model triggers): a non-draft document
+  // cannot be deleted and its header is frozen (DECISIONES 57).
   (t) => [
     uniqueIndex("documents_number_unique")
       .on(t.type, t.letter, t.pointOfSale, t.number)
@@ -101,10 +105,18 @@ export const documentItems = pgTable(
     vatRate: percentage("vat_rate").notNull(),
     /** Net amount of the line (after discount, without VAT). */
     subtotal: money("subtotal").notNull(),
+    /**
+     * Item of the origin document this one was copied from (null when typed). Following it up
+     * reaches the root item of the chain; what was already invoiced / delivered / credited is
+     * summed over the items below each node (DECISIONES 49).
+     */
+    originItemId: integer("origin_item_id").references((): AnyPgColumn => documentItems.id),
     createdAt: createdAt(),
   },
+  // Custom SQL in migrations/0002: items of a non-draft document cannot be updated or deleted.
   (t) => [
     index("document_items_document_id_idx").on(t.documentId),
+    index("document_items_origin_item_id_idx").on(t.originItemId),
     index("document_items_article_id_idx").on(t.articleId),
     index("document_items_unit_id_idx").on(t.unitId),
     check("document_items_quantity_positive", sql`${t.quantity} > 0`),
@@ -116,7 +128,8 @@ export const documentItems = pgTable(
 /**
  * Counters for internally numbered documents (quotes, delivery notes, receipts; decision 11).
  * A numbering counter is not a balance, so it is the one place where a number is overwritten:
- * the service locks the row with SELECT ... FOR UPDATE and increments last_number.
+ * the service increments it with INSERT ... ON CONFLICT DO UPDATE ... RETURNING, which locks
+ * the row until the transaction that inserts the document ends.
  * Invoices and credit notes are numbered by the InvoiceAuthorizer and never use this table.
  */
 export const documentSequences = pgTable(
