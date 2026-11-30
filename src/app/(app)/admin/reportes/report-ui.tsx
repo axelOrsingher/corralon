@@ -39,7 +39,7 @@ export function Kpi({
   return (
     <div className="flex flex-col gap-1 rounded-xl p-4 ring-1 ring-foreground/10">
       <span className="text-sm text-muted-foreground">{label}</span>
-      <span className="text-2xl font-semibold tabular-nums">{value}</span>
+      <span className="whitespace-nowrap text-xl font-semibold tabular-nums 2xl:text-2xl">{value}</span>
       {detail ? <span className="text-xs text-muted-foreground">{detail}</span> : null}
       {change === undefined ? null : <ChangeText change={change} />}
     </div>

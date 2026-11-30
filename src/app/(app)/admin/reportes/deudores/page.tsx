@@ -35,6 +35,49 @@ function Money({ value, strong = false }: { value: string; strong?: boolean }) {
   );
 }
 
+function Detail({ children }: { children: React.ReactNode }) {
+  if (children === null || children === "") return null;
+  return <span className="block text-xs font-normal text-muted-foreground">{children}</span>;
+}
+
+function BalanceParts({ customerCredit, undocumentedDebt }: { customerCredit: string; undocumentedDebt: string }) {
+  return (
+    <>
+      {toDecimal(customerCredit).isZero() ? null : (
+        <Detail>{t("reports.debtors.inline.customerCredit", { amount: formatMoney(customerCredit) })}</Detail>
+      )}
+      {toDecimal(undocumentedDebt).isZero() ? null : (
+        <Detail>{t("reports.debtors.inline.undocumentedDebt", { amount: formatMoney(undocumentedDebt) })}</Detail>
+      )}
+    </>
+  );
+}
+
+function CardField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+function lastPaymentText(date: string | null): string {
+  return date === null
+    ? t("reports.debtors.inline.noPayments")
+    : t("reports.debtors.inline.lastPayment", { date: formatIsoDate(date) });
+}
+
+function oldestText(date: string | null, days: number | null): string | null {
+  return date === null ? null : t("reports.debtors.inline.oldest", { date: formatIsoDate(date), days: days ?? 0 });
+}
+
+function agingClass(bucket: (typeof AGING_BUCKETS)[number], value: string, cell = true): string {
+  const overdue = bucket === "d90_plus" && toDecimal(value).greaterThan(0);
+  const base = cell ? "text-right tabular-nums" : "";
+  return overdue ? `${base} font-medium text-destructive`.trim() : base;
+}
+
 function FiltersForm({ view }: { view: DebtorsView }) {
   const filtered = view.minBalanceText !== "" || view.bucket !== null || view.sort !== "balance";
   return (
@@ -98,94 +141,119 @@ async function DebtorsTable({ view, today }: { view: DebtorsView; today: string 
           {filtered ? t("reports.debtors.emptyFiltered") : t("reports.debtors.empty")}
         </p>
       ) : (
-        <div className="rounded-xl ring-1 ring-foreground/10">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{t("reports.debtors.columns.customer")}</TableHead>
-                <TableHead className="hidden xl:table-cell">{t("reports.debtors.columns.phone")}</TableHead>
-                <TableHead className="text-right">{t("reports.debtors.columns.balance")}</TableHead>
-                <TableHead className="hidden text-right md:table-cell">{t("reports.debtors.columns.openTotal")}</TableHead>
-                <TableHead className="hidden text-right lg:table-cell">{t("reports.debtors.columns.customerCredit")}</TableHead>
-                <TableHead className="hidden text-right lg:table-cell">{t("reports.debtors.columns.undocumentedDebt")}</TableHead>
-                {AGING_BUCKETS.map((bucket) => (
-                  <TableHead key={bucket} className="hidden text-right sm:table-cell">
-                    {t(`reports.debtors.buckets.${bucket}`)}
-                  </TableHead>
+        <div className="@container">
+          <div className="hidden rounded-xl ring-1 ring-foreground/10 @3xl:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("reports.debtors.columns.customer")}</TableHead>
+                  <TableHead className="text-right">{t("reports.debtors.columns.balance")}</TableHead>
+                  <TableHead className="text-right">{t("reports.debtors.columns.openTotal")}</TableHead>
+                  {AGING_BUCKETS.map((bucket) => (
+                    <TableHead key={bucket} className="text-right">
+                      {t(`reports.debtors.buckets.${bucket}`)}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {report.rows.map((row) => (
+                  <TableRow key={row.customerId} className="align-top">
+                    <TableCell className="max-w-64 whitespace-normal">
+                      <Link href={accountPath(row.customerId)} className="font-medium underline-offset-4 hover:underline">
+                        {row.legalName}
+                      </Link>
+                      <Detail>{row.phone ?? null}</Detail>
+                      <Detail>{lastPaymentText(row.lastPaymentDate)}</Detail>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      <Money value={row.balance} strong />
+                      <BalanceParts customerCredit={row.customerCredit} undocumentedDebt={row.undocumentedDebt} />
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      <Money value={row.openTotal} />
+                      <Detail>{oldestText(row.oldestOpenDate, row.oldestOpenDays)}</Detail>
+                    </TableCell>
+                    {AGING_BUCKETS.map((bucket) => (
+                      <TableCell key={bucket} className={agingClass(bucket, row.aging[bucket])}>
+                        <Money value={row.aging[bucket]} />
+                      </TableCell>
+                    ))}
+                  </TableRow>
                 ))}
-                <TableHead className="hidden md:table-cell">{t("reports.debtors.columns.oldest")}</TableHead>
-                <TableHead className="hidden lg:table-cell">{t("reports.debtors.columns.lastPayment")}</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {report.rows.map((row) => (
-                <TableRow key={row.customerId}>
-                  <TableCell className="max-w-64 whitespace-normal">
+              </TableBody>
+              <TableFooter>
+                <TableRow className="align-top">
+                  <TableCell>{t("reports.debtors.totals", { count: report.totals.customers })}</TableCell>
+                  <TableCell className="text-right font-semibold tabular-nums">
+                    {formatMoney(report.totals.balance)}
+                    <BalanceParts
+                      customerCredit={report.totals.customerCredit}
+                      undocumentedDebt={report.totals.undocumentedDebt}
+                    />
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMoney(report.totals.openTotal)}</TableCell>
+                  {AGING_BUCKETS.map((bucket) => (
+                    <TableCell key={bucket} className="text-right tabular-nums">
+                      {formatMoney(report.totals.aging[bucket])}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              </TableFooter>
+            </Table>
+          </div>
+
+          <ul className="grid gap-3 @xl:grid-cols-2 @3xl:hidden">
+            {report.rows.map((row) => (
+              <li key={row.customerId} className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <Link href={accountPath(row.customerId)} className="font-medium underline-offset-4 hover:underline">
                       {row.legalName}
                     </Link>
-                  </TableCell>
-                  <TableCell className="hidden tabular-nums xl:table-cell">{row.phone ?? empty}</TableCell>
-                  <TableCell className="text-right tabular-nums">
+                    <Detail>{row.phone ?? null}</Detail>
+                  </div>
+                  <span className="text-right text-lg tabular-nums whitespace-nowrap">
                     <Money value={row.balance} strong />
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell">
+                  </span>
+                </div>
+                <dl className="grid grid-cols-3 gap-x-3 gap-y-2 border-t pt-3 text-sm">
+                  <CardField label={t("reports.debtors.columns.openTotal")}>
                     <Money value={row.openTotal} />
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                  </CardField>
+                  <CardField label={t("reports.debtors.columns.customerCredit")}>
                     <Money value={row.customerCredit} />
-                  </TableCell>
-                  <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                  </CardField>
+                  <CardField label={t("reports.debtors.columns.undocumentedDebt")}>
                     <Money value={row.undocumentedDebt} />
-                  </TableCell>
+                  </CardField>
+                </dl>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t pt-3 text-sm">
                   {AGING_BUCKETS.map((bucket) => (
-                    <TableCell
-                      key={bucket}
-                      className={
-                        bucket === "d90_plus" && toDecimal(row.aging[bucket]).greaterThan(0)
-                          ? "hidden text-right font-medium tabular-nums text-destructive sm:table-cell"
-                          : "hidden text-right tabular-nums sm:table-cell"
-                      }
-                    >
-                      <Money value={row.aging[bucket]} />
-                    </TableCell>
+                    <CardField key={bucket} label={t(`reports.debtors.buckets.${bucket}`)}>
+                      <span className={agingClass(bucket, row.aging[bucket], false)}>
+                        <Money value={row.aging[bucket]} />
+                      </span>
+                    </CardField>
                   ))}
-                  <TableCell className="hidden tabular-nums md:table-cell">
-                    {row.oldestOpenDate === null ? (
-                      empty
-                    ) : (
-                      <>
-                        {formatIsoDate(row.oldestOpenDate)}
-                        <span className="block text-xs text-muted-foreground">
-                          {t("reports.debtors.oldestDays", { days: row.oldestOpenDays ?? 0 })}
-                        </span>
-                      </>
-                    )}
-                  </TableCell>
-                  <TableCell className="hidden tabular-nums lg:table-cell">
+                </dl>
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t pt-3 text-sm">
+                  <CardField label={t("reports.debtors.columns.oldest")}>
+                    {row.oldestOpenDate === null
+                      ? empty
+                      : `${formatIsoDate(row.oldestOpenDate)} (${t("reports.debtors.oldestDays", { days: row.oldestOpenDays ?? 0 })})`}
+                  </CardField>
+                  <CardField label={t("reports.debtors.columns.lastPayment")}>
                     {row.lastPaymentDate === null ? empty : formatIsoDate(row.lastPaymentDate)}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-            <TableFooter>
-              <TableRow>
-                <TableCell>{t("reports.debtors.totals", { count: report.totals.customers })}</TableCell>
-                <TableCell className="hidden xl:table-cell" />
-                <TableCell className="text-right font-semibold tabular-nums">{formatMoney(report.totals.balance)}</TableCell>
-                <TableCell className="hidden text-right tabular-nums md:table-cell">{formatMoney(report.totals.openTotal)}</TableCell>
-                <TableCell className="hidden text-right tabular-nums lg:table-cell">{formatMoney(report.totals.customerCredit)}</TableCell>
-                <TableCell className="hidden text-right tabular-nums lg:table-cell">{formatMoney(report.totals.undocumentedDebt)}</TableCell>
-                {AGING_BUCKETS.map((bucket) => (
-                  <TableCell key={bucket} className="hidden text-right tabular-nums sm:table-cell">
-                    {formatMoney(report.totals.aging[bucket])}
-                  </TableCell>
-                ))}
-                <TableCell className="hidden md:table-cell" />
-                <TableCell className="hidden lg:table-cell" />
-              </TableRow>
-            </TableFooter>
-          </Table>
+                  </CardField>
+                </dl>
+              </li>
+            ))}
+            <li className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 p-4 font-medium @xl:col-span-2">
+              <span>{t("reports.debtors.totals", { count: report.totals.customers })}</span>
+              <span className="tabular-nums">{formatMoney(report.totals.balance)}</span>
+            </li>
+          </ul>
         </div>
       )}
     </section>

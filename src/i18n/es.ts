@@ -2289,6 +2289,13 @@ export const es = {
         lastPayment: "Último cobro",
       },
       oldestDays: "{days} días",
+      inline: {
+        customerCredit: "A favor {amount}",
+        undocumentedDebt: "Sin comprobante {amount}",
+        oldest: "Más vieja: {date} ({days} días)",
+        lastPayment: "Último cobro: {date}",
+        noPayments: "Sin cobros",
+      },
       totals: "Total ({count} clientes)",
       empty: "No hay clientes con saldo a cobrar.",
       emptyFiltered: "Ningún cliente cumple los filtros.",
