@@ -81,7 +81,7 @@ Cosas que funcionan distinto de lo ideal y están decididas así por ahora. El n
 - **Crédito de una nota de crédito sobre factura ya pagada (74).** Se muestra como saldo a favor y se descuenta del próximo cobro, pero no se puede aplicar a una factura puntual.
 - **Saldo inicial sin comprobante (74).** La deuda importada no es un comprobante, así que no se le puede aplicar un cobro explícitamente ni se envejece en el reporte de deudores.
 - **El link al PDF en WhatsApp exige login (63).** Fuera de la red del corralón todavía no sirve.
-- **Sin modo offline (15).** La app es instalable pero no funciona sin conexión.
+- **Sin modo offline ni instalación (15).** La app no funciona sin conexión y todavía no tiene el manifest para instalarla como PWA (estaba previsto en la Vuelta 1 y no se hizo).
 - **El stock puede quedar negativo (64).** El remito avisa y no bloquea.
 - **Sesión (35).** Desactivar un usuario surte efecto cuando vence su sesión (hasta 12 h); no hay límite de intentos de login.
 - **ARCA real sin probar.** El cliente de WSAA + WSFE está escrito y apagado; nunca se probó contra ARCA porque no hay certificado. `docs/ARCA.md` lista lo que no se pudo verificar.
