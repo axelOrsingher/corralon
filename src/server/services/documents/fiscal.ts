@@ -28,6 +28,7 @@ import {
   type VoucherKey,
   type VoucherLookup,
 } from "@/server/arca/types";
+import { serverNow } from "@/server/clock";
 import {
   accountMovements,
   customers,
@@ -114,7 +115,7 @@ export interface AuthorizedFiscalDocument {
 export type InvoicingHook = (tx: Db, document: AuthorizedFiscalDocument, actor: Actor) => Promise<void>;
 
 export interface InvoicingOptions {
-  /** Clock for the business date of each send (tests). Default: the real clock. */
+  /** Clock for the business date of each send (tests). Default: `serverNow` (the real clock). */
   now?: () => Date;
   /**
    * EXTRA hook of this call, run after the registered ones (`registerInvoicingHook`), inside
@@ -149,7 +150,8 @@ export function fiscalContext(
   return {
     authorizer,
     actor,
-    now: options.now ?? (() => new Date()),
+    // The real clock, or the seed's simulated one (src/server/clock.ts, DECISIONES 85).
+    now: options.now ?? serverNow,
     onAuthorized: options.onAuthorized,
   };
 }

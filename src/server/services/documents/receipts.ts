@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 
-import { businessDate, isIsoDate, isoDateDiffInDays } from "@/domain/dates";
+import { isIsoDate, isoDateDiffInDays } from "@/domain/dates";
 import { formatDocumentNumber } from "@/domain/document-conversion";
 import { DomainError } from "@/domain/errors";
 import { formatMoney, sum, toDecimal, toMoneyString } from "@/domain/money";
@@ -22,6 +22,7 @@ import {
 } from "@/domain/payments";
 import type { DocumentLetter, DocumentType } from "@/domain/types";
 import { t } from "@/i18n/es";
+import { serverToday } from "@/server/clock";
 import {
   accountMovements,
   auditLog,
@@ -247,7 +248,7 @@ export const RECEIPT_DATE_WINDOW_DAYS = 30;
  * balance on its date, and a future one would make a statement "up to today" disagree with the
  * balance (DECISIONES 75).
  */
-export function resolveReceiptDate(date: string | undefined, today: string = businessDate()): string {
+export function resolveReceiptDate(date: string | undefined, today: string = serverToday()): string {
   if (date === undefined || date.trim() === "") return today;
   const text = date.trim();
   if (!isIsoDate(text)) throw new DomainError("invalid_date");
@@ -259,7 +260,7 @@ export function resolveReceiptDate(date: string | undefined, today: string = bus
 }
 
 /** Oldest date `resolveReceiptDate` accepts (today − 30), for the date input's `min`. */
-export function oldestReceiptDate(today: string = businessDate()): string {
+export function oldestReceiptDate(today: string = serverToday()): string {
   const [year, month, day] = today.split("-").map(Number) as [number, number, number];
   return new Date(Date.UTC(year, month - 1, day - RECEIPT_DATE_WINDOW_DAYS)).toISOString().slice(0, 10);
 }

@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 
-import { businessDate, isIsoDate, isoDateDiffInDays } from "@/domain/dates";
+import { isIsoDate, isoDateDiffInDays } from "@/domain/dates";
 import { OUT_OF_SCOPE_DOCUMENT_TYPES } from "@/domain/document-conversion";
 import { assertTransition } from "@/domain/document-status";
 import { DomainError } from "@/domain/errors";
@@ -14,6 +14,7 @@ import {
   type PaymentTerm,
   isFiscalDocumentType,
 } from "@/domain/types";
+import { serverToday } from "@/server/clock";
 import { documentItems, documents } from "@/server/db/schema";
 import type { Db } from "@/server/db/types";
 
@@ -44,7 +45,8 @@ export const DOCUMENT_DATE_WINDOW_DAYS = 30;
  *   authorized, and T11 sets it then (the database lets the date change while `pending_cae`).
  */
 export function resolveDocumentDate(date: string | undefined, type: DocumentType): string {
-  const today = businessDate();
+  // The real date, or the seed's simulated one (src/server/clock.ts).
+  const today = serverToday();
   if (date === undefined || date.trim() === "") return today;
   const text = date.trim();
   if (!isIsoDate(text)) throw new DomainError("invalid_date");

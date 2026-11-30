@@ -4,7 +4,7 @@
 
 ## En una frase
 
-La demo del MVP (Vuelta 1) está casi completa: 19 de 21 tareas cerradas y en `main`. Falta commitear el seed de operaciones (en corrección) y hacer la recorrida final. Todavía **no hubo relevamiento con el cliente**: todo lo marcado "a confirmar" sigue abierto.
+La demo del MVP (Vuelta 1) está casi completa: 20 de 21 tareas cerradas y en `main`. Falta la recorrida final en el navegador. Todavía **no hubo relevamiento con el cliente**: todo lo marcado "a confirmar" sigue abierto.
 
 ## Cómo levantarlo
 
@@ -14,7 +14,7 @@ Requisitos: Node 24, pnpm 11, Docker Desktop.
 cp .env.example .env        # en Windows: copy .env.example .env
 docker compose up -d        # Postgres 17 en localhost:5433
 pnpm install
-pnpm db:seed                # borra la base local, migra y carga los datos de demo
+pnpm db:seed                # borra la base local, migra y carga la demo (tarda cerca de 1 minuto)
 pnpm dev                    # http://localhost:3000
 ```
 
@@ -59,11 +59,12 @@ Todo lo de esta tabla está en `main`, con tests, y pasó por una revisión inde
 
 El detalle por feature, con ✅ en lo terminado, está en `docs/FEATURES.md`.
 
+**Datos de la demo.** `pnpm db:seed` carga 310 artículos, 5 proveedores, 3 listas, 40 clientes y dos meses de operación simulada creada a través de los servicios reales: unos 1.670 comprobantes (alrededor de 550 facturas, 570 remitos, 515 recibos, 7 notas de crédito), 3 facturas pendientes de CAE y 1 rechazada para mostrar el reintento, 17 clientes con deuda, 6 acopios con entregas parciales y un artículo con faltante. Usa la fecha del día, así que los comprobantes cambian de un día para otro (`DECISIONES.md` 85 y 86).
+
 ## Qué falta para cerrar la Vuelta 1
 
 | Tarea | Estado | Qué queda |
 |---|---|---|
-| T19 — seed de operaciones | Implementado y revisado; corrección en curso, **sin commitear** | Ajustar la ventana a 60 días, subir el movimiento de mostrador, reemplazar dos verificaciones del test. Hasta que entre, `pnpm db:seed` en `main` carga solo datos maestros (sin comprobantes). |
 | T21 — recorrida final y docs | En curso | Recorrer toda la demo en un navegador y corregir lo que aparezca. |
 
 **Sin verificar en un navegador real** (lo cubren tests, pero nadie lo vio en pantalla después de sus últimas correcciones):

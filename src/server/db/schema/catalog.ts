@@ -11,7 +11,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
-import { createdAt, id, money, percentage } from "./columns";
+import { clockedDefaultNow, createdAt, id, money, percentage } from "./columns";
 import { users } from "./company";
 import { priceChangeSource, priceListType } from "./enums";
 
@@ -158,7 +158,7 @@ export const priceListImports = pgTable(
       .references(() => suppliers.id),
     fileName: text("file_name").notNull(),
     rowCount: integer("row_count").notNull(),
-    appliedAt: timestamp("applied_at", { withTimezone: true }).notNull().defaultNow(),
+    appliedAt: clockedDefaultNow(timestamp("applied_at", { withTimezone: true })),
     userId: integer("user_id")
       .notNull()
       .references(() => users.id),

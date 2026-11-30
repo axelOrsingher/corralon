@@ -12,6 +12,7 @@ import {
   type PriceChange,
 } from "@/domain/pricing";
 import type { PriceHistorySource } from "@/domain/types";
+import { simulatedNow } from "@/server/clock";
 import { articles, priceHistory, prices } from "@/server/db/schema";
 import type { Db } from "@/server/db/types";
 
@@ -51,6 +52,15 @@ function chunk<T>(rows: readonly T[], size: number): T[][] {
 
 /** Moment of the running statement; unlike `now()` it advances inside a transaction. */
 const STATEMENT_TIME = sql`statement_timestamp()`;
+
+/**
+ * When a price change is written: `STATEMENT_TIME`, or the seed's simulated moment inside
+ * `withClock` (src/server/clock.ts, DECISIONES 85).
+ */
+function changeTime(): SQL {
+  const simulated = simulatedNow();
+  return simulated === null ? STATEMENT_TIME : sql`${simulated.toISOString()}::timestamptz`;
+}
 
 /** Current price per list of one article: list id -> price. Lists without a price are absent. */
 export type ArticlePrices = Map<number, string>;
@@ -107,6 +117,7 @@ async function writePriceChanges(
   const historyRows: (Omit<typeof priceHistory.$inferInsert, "createdAt"> & { createdAt: SQL })[] =
     [];
   const priceRows: (Omit<typeof prices.$inferInsert, "validFrom"> & { validFrom: SQL })[] = [];
+  const at = changeTime();
 
   for (const { articleId, changes } of items) {
     for (const change of changes) {
@@ -117,7 +128,7 @@ async function writePriceChanges(
         newPrice: change.newPrice,
         userId: actor.userId,
         source,
-        createdAt: STATEMENT_TIME,
+        createdAt: at,
       });
       if (change.priceListId === null) {
         costRows.push({ articleId, cost: change.newPrice });
@@ -126,7 +137,7 @@ async function writePriceChanges(
           articleId,
           priceListId: change.priceListId,
           price: change.newPrice,
-          validFrom: STATEMENT_TIME,
+          validFrom: at,
         });
       }
     }

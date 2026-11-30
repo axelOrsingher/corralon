@@ -38,6 +38,7 @@
 - ¿Mandan resúmenes de cuenta a los clientes?
 - Cuando se hace una nota de crédito sobre una factura que el cliente ya pagó, ¿le devuelven la plata o le queda a cuenta para la próxima compra? Hoy el sistema lo muestra como "saldo a favor" y lo descuenta de lo que hay que cobrar, pero todavía no se puede aplicar a una factura puntual ni registrar una devolución (DECISIONES 74).
 - Los saldos iniciales que traigamos de Ábaco, ¿alcanza con un número por cliente o necesitan ver qué facturas viejas los forman? (Hoy un cobro sin aplicar cancela primero ese saldo inicial; para aplicarle cobros a mano hace falta cargarlo como comprobante, DECISIONES 74.)
+- En el reporte de deudores, la deuda que traigamos como saldo inicial (sin factura) hoy aparece aparte como "deuda sin comprobante", sin antigüedad: no cae en las columnas 61–90 ni +90 días. ¿Les sirve así o quieren que se envejezca por la fecha en que se cargó (o por una fecha que nos pasen de Ábaco)? (DECISIONES 86.)
 - ¿Registran cobros con fecha atrasada? El sistema permite hasta 30 días atrás y nunca una fecha futura (un cheque diferido se registra el día que lo reciben). ¿Les alcanza?
 
 ## Migración

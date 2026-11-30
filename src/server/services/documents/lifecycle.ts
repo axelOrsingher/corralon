@@ -1,11 +1,11 @@
 import { asc, eq } from "drizzle-orm";
 
-import { businessDate } from "@/domain/dates";
 import { assertMutable, assertTransition } from "@/domain/document-status";
 import { DomainError } from "@/domain/errors";
 import { toDecimal, toQuantityString } from "@/domain/money";
 import { calculateDocumentTotals, calculateItemTotals } from "@/domain/totals";
 import type { DocumentLetter, DocumentType } from "@/domain/types";
+import { serverToday } from "@/server/clock";
 import { documentItems, documents } from "@/server/db/schema";
 import type { Db } from "@/server/db/types";
 
@@ -328,7 +328,7 @@ export async function issueDraft(
   assertMovementsCapability(current.type, movements);
   await assertWithinOriginCapacity(tx, current.id);
 
-  const date = businessDate();
+  const date = serverToday();
   const number = await nextInternalNumber(tx, current);
   await tx
     .update(documents)
