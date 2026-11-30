@@ -1,4 +1,5 @@
 // Drizzle schema: every table and balance view of docs/MODELO-DATOS.md.
+export * from "./arca-mock";
 export * from "./audit";
 export * from "./catalog";
 export * from "./company";

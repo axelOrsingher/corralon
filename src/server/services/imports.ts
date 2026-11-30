@@ -45,6 +45,8 @@ import {
   categories,
   currentStock,
   customers,
+  documentItems,
+  documents,
   pendingStockpile,
   priceListImports,
   priceLists,
@@ -371,11 +373,21 @@ export async function loadExisting(
           .select({ id: articles.id, code: articles.code })
           .from(articles)
           .orderBy(asc(articles.id)),
+        // What the customer can withdraw now (DECISIONES 70): the pool minus what stockpile credit
+        // notes awaiting CAE will revert, so a replacement never lets one of them take the
+        // balance below zero when it is authorized. The pairs with operations are locked by
+        // `lockForImport` (every customer row FOR UPDATE, which also blocks the stockpile
+        // services' FOR NO KEY UPDATE; imports take no document lock, so no lock cycle).
         db
           .select({
             customerId: pendingStockpile.customerId,
             articleId: pendingStockpile.articleId,
-            quantity: pendingStockpile.quantity,
+            quantity: sql<string>`(${pendingStockpile.quantity} - coalesce((
+              select sum(i.quantity) from ${documentItems} i
+              join ${documents} d on d.id = i.document_id
+              where d.customer_id = ${pendingStockpile.customerId} and i.article_id = ${pendingStockpile.articleId}
+                and d.type = 'credit_note' and d.is_stockpile and d.status = 'pending_cae'
+            ), 0))::numeric(18, 3)::text`,
           })
           .from(pendingStockpile)
           .orderBy(asc(pendingStockpile.customerId), asc(pendingStockpile.articleId)),

@@ -3,12 +3,17 @@ import { pgEnum } from "drizzle-orm/pg-core";
 // The literals live in src/domain/types.ts: that file is the single source for the pg enums
 // and for the TypeScript unions. Relative import (no "@/") so drizzle-kit can load the schema.
 import {
+  ARCA_ENVIRONMENTS,
+  AUTHORIZATION_OUTCOMES,
+  AUTHORIZER_KINDS,
+  AUTHORIZATION_VERIFICATIONS,
   CUSTOMER_DOC_TYPES,
   DOCUMENT_LETTERS,
   DOCUMENT_STATUSES,
   DOCUMENT_TYPES,
   MONOTAX_INVOICE_LETTERS,
   PAYMENT_METHODS,
+  PAYMENT_TERMS,
   PRICE_HISTORY_SOURCES,
   PRICE_LIST_TYPES,
   STOCK_MOVEMENT_REASONS,
@@ -39,3 +44,17 @@ export const documentStatus = pgEnum("document_status", DOCUMENT_STATUSES);
 export const stockMovementReason = pgEnum("stock_movement_reason", STOCK_MOVEMENT_REASONS);
 
 export const paymentMethod = pgEnum("payment_method", PAYMENT_METHODS);
+
+export const paymentTerm = pgEnum("payment_term", PAYMENT_TERMS);
+
+export const authorizationOutcome = pgEnum("authorization_outcome", AUTHORIZATION_OUTCOMES);
+
+export const authorizationVerification = pgEnum(
+  "authorization_verification",
+  AUTHORIZATION_VERIFICATIONS,
+);
+
+/** Which authorizer made an attempt (T17, DECISIONES 65). */
+export const authorizerKind = pgEnum("authorizer_kind", AUTHORIZER_KINDS);
+
+export const arcaEnvironment = pgEnum("arca_environment", ARCA_ENVIRONMENTS);

@@ -5,11 +5,13 @@ import { OUT_OF_SCOPE_DOCUMENT_TYPES } from "@/domain/document-conversion";
 import { assertTransition } from "@/domain/document-status";
 import { DomainError } from "@/domain/errors";
 import { documentLetter } from "@/domain/invoice-letter";
+import type { PaymentLine } from "@/domain/payments";
 import { calculateDocumentTotals } from "@/domain/totals";
 import {
   type DocumentLetter,
   type DocumentStatus,
   type DocumentType,
+  type PaymentTerm,
   isFiscalDocumentType,
 } from "@/domain/types";
 import { documentItems, documents } from "@/server/db/schema";
@@ -154,6 +156,15 @@ export interface NewDocument {
   /** Already normalized (`normalizeNotes`). */
   notes: string | null;
   items: readonly ResolvedItem[];
+  /** Credit notes only (the database rejects it on other types). Default false. */
+  returnsGoods?: boolean;
+  /** Invoices only (the database rejects it on other types). Default null. */
+  paymentTerm?: PaymentTerm | null;
+  /**
+   * Cash invoices only (T16, the database rejects it on other documents): the means of payment
+   * of the sale, already normalized (`normalizePaymentLines`). Default null.
+   */
+  cashPayments?: readonly PaymentLine[] | null;
 }
 
 export interface InsertedDocument {
@@ -221,6 +232,9 @@ export async function insertDocument(
       originId: doc.originId,
       isStockpile: doc.isStockpile,
       notes: doc.notes,
+      returnsGoods: doc.returnsGoods ?? false,
+      paymentTerm: doc.paymentTerm ?? null,
+      cashPayments: doc.cashPayments ? [...doc.cashPayments] : null,
     })
     .returning({ id: documents.id, status: documents.status });
   if (row === undefined) throw new Error("documents insert returned no row");
@@ -242,6 +256,9 @@ export async function insertDocument(
       originId: doc.originId,
       isStockpile: doc.isStockpile,
       notes: doc.notes,
+      ...(doc.returnsGoods ? { returnsGoods: true } : {}),
+      ...(doc.paymentTerm ? { paymentTerm: doc.paymentTerm } : {}),
+      ...(doc.cashPayments ? { cashPayments: doc.cashPayments } : {}),
       netAmount: totals.netAmount,
       vatAmount: totals.vatAmount,
       total: totals.total,

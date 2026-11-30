@@ -25,17 +25,37 @@ export async function loadChain(
   rootId: number,
   options: { excludeDocumentId?: number } = {},
 ): Promise<ConversionChain> {
-  const docs = new Map<number, { type: ChainItem["documentType"]; status: ChainItem["documentStatus"] }>();
+  const docs = new Map<
+    number,
+    {
+      type: ChainItem["documentType"];
+      status: ChainItem["documentStatus"];
+      returnsGoods: boolean;
+      isStockpile: boolean;
+    }
+  >();
   let frontier = [rootId];
   const [root] = await tx
-    .select({ id: documents.id, type: documents.type, status: documents.status })
+    .select({
+      id: documents.id,
+      type: documents.type,
+      status: documents.status,
+      returnsGoods: documents.returnsGoods,
+      isStockpile: documents.isStockpile,
+    })
     .from(documents)
     .where(eq(documents.id, rootId));
   if (root === undefined) throw new DomainError("document_not_found");
   docs.set(root.id, root);
   while (frontier.length > 0) {
     const children = await tx
-      .select({ id: documents.id, type: documents.type, status: documents.status })
+      .select({
+        id: documents.id,
+        type: documents.type,
+        status: documents.status,
+        returnsGoods: documents.returnsGoods,
+        isStockpile: documents.isStockpile,
+      })
       .from(documents)
       .where(inArray(documents.originId, frontier));
     frontier = [];
@@ -62,8 +82,10 @@ export async function loadChain(
       ...row,
       documentType: doc.type,
       documentStatus: doc.status,
-      // T12 adds the "returns goods" flag of credit notes; until then none brings goods back.
-      returnsGoods: false,
+      // Credit notes marked "the goods come back" (only credit notes can have it).
+      returnsGoods: doc.returnsGoods,
+      // T17: stockpile invoices leave through the stockpile pool, not through the chain.
+      isStockpile: doc.isStockpile,
     };
   });
   return new ConversionChain(items, options);
@@ -84,9 +106,14 @@ export interface ItemConversionStatus {
   /** Invoiced minus credited (see `ConvertedTotals`). */
   invoiced: string;
   credited: string;
-  /** Credited with the goods coming back (always 0 until T12). */
+  /** Credited with the goods coming back (credit notes with `returns_goods`). */
   returned: string;
-  /** Delivered minus returned. */
+  /**
+   * What of this item already left the yard, GROSS (returns are in `returned`, not subtracted),
+   * never negative: delivery notes below it, or through its ancestors (an invoice made from a
+   * delivery note, a quote delivered directly), capped at `quantity`
+   * (`ConversionChain.deliveredOf`).
+   */
   delivered: string;
   remaining: RemainingByTarget;
 }
@@ -145,7 +172,7 @@ export async function getConversionStatus(
       invoiced: toQuantityString(totals.invoiced),
       credited: toQuantityString(totals.credited),
       returned: toQuantityString(totals.returned),
-      delivered: toQuantityString(totals.delivered),
+      delivered: toQuantityString(chain.deliveredOf(item.id)),
       remaining,
     };
   });

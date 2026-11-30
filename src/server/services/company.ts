@@ -16,6 +16,11 @@ export interface CompanySettings {
   arcaPointOfSale: number;
   /** Letter of the invoices issued to monotax customers (DECISIONES 19). */
   monotaxInvoiceLetter: MonotaxInvoiceLetter;
+  /** Fiscal data printed on invoices; null until loaded. */
+  address: string | null;
+  grossIncomeNumber: string | null;
+  /** "YYYY-MM-DD". */
+  activityStartDate: string | null;
 }
 
 const settingsColumns = {
@@ -25,6 +30,9 @@ const settingsColumns = {
   vatCondition: company.vatCondition,
   arcaPointOfSale: company.arcaPointOfSale,
   monotaxInvoiceLetter: company.monotaxInvoiceLetter,
+  address: company.address,
+  grossIncomeNumber: company.grossIncomeNumber,
+  activityStartDate: company.activityStartDate,
 };
 
 /** The company of this installation (single-company system). Throws `company_not_configured`. */

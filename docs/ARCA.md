@@ -1,6 +1,6 @@
 # Facturación electrónica con ARCA
 
-Código en `src/server/arca/`. Decisiones relacionadas: `DECISIONES.md` 11, 18, 19, 29, 30 y 51–56.
+Código en `src/server/arca/`. Decisiones relacionadas: `DECISIONES.md` 11, 18, 19, 29, 30, 51–56 y 58–60.
 
 Desde 2024 AFIP se llama ARCA, pero los web services siguen en los hosts históricos (`afip.gov.ar`) y el QR sigue apuntando a `afip.gob.ar`.
 
@@ -43,7 +43,7 @@ Está en el comentario de `InvoiceAuthorizer` (`types.ts`). El autorizador no pu
 
 - **(a) Guardar antes de mandar.** Antes de `authorize`, dejar guardado (commit en la base) el número que se intenta y el pedido tal como se manda (como mínimo fecha, total, tipo y número de documento del cliente; mejor el pedido entero), para poder reconocerlo después de una respuesta perdida o de un reinicio.
 - **(b) Después de cualquier `unavailable`** (y después de un reinicio entre (a) y la respuesta), lo primero es `queryVoucher(númeroIntentado)`. Si lo encuentra y `isSameVoucher(encontrado, pedidoIntentado)` → se toma ese CAE y **no se reenvía**. Si lo encuentra pero no es el nuestro → otro tomó ese número: se renumera. Si da `null` → se reenvía.
-- **(c) Un `rejected` a un reenvío no habilita a anular.** Solo se anula después de un `queryVoucher(númeroIntentado)` que respondió `null`.
+- **(c) Un `rejected` a un reenvío no habilita a anular.** Solo se anula después de un `queryVoucher(númeroIntentado)` que respondió `null`. T11 lo aplica a todo rechazo de un número que ya se había mandado antes (por cualquier comprobante de la secuencia) y a todo 10016: nuestro → se adopta; `null` → se anula; ARCA no contesta → queda `pending_cae` y la próxima reconciliación lo vuelve a consultar.
 - **(d) Nunca reintentar con `getLastAuthorizedNumber() + 1` sin hacer (b):** si el intento perdido se autorizó, eso manda una segunda factura por la misma venta (el test "a blind retry with getLast()+1..." de `mock.test.ts` lo muestra: ARCA termina con N y N+1).
 - **(e) Fechas.** ARCA rechaza (10016) una fecha anterior a la del último comprobante autorizado de ese punto de venta y tipo y, para productos, una fecha a más de 5 días de hoy. **Un comprobante que sigue pendiente otro día hay que re-fecharlo al día del reintento** antes de reenviarlo (y guardar el nuevo pedido como en (a)). `isSameVoucher` se compara contra el pedido del intento que se está verificando, no contra el re-fechado.
 - **(f) Serializar** `getLastAuthorizedNumber` → `authorize` por (punto de venta, tipo) entre procesos (por ejemplo un lock en la base), o dos facturas piden el mismo número.
@@ -88,7 +88,7 @@ interface MockAuthorizerStore {
 }
 ```
 
-`createInMemoryMockStore()` es la implementación en memoria (tests, demo descartable; se pierde al reiniciar). T11 agrega una respaldada en la base **en su propia tabla** (por ejemplo `arca_mock_vouchers` más una fila por secuencia, sin relación con `documents`): `reserve` = una transacción que bloquea la fila de la secuencia (`SELECT ... FOR UPDATE` o un advisory lock por clave), corre `work` y hace commit del comprobante junto con el nuevo último número y fecha; si `work` tira, rollback.
+`createInMemoryMockStore()` es la implementación en memoria (tests, demo descartable; se pierde al reiniciar). `createDbMockStore(db)` (`src/server/services/arca-mock-store.ts`, T11) es la respaldada en la base **en sus propias tablas** (`arca_mock_sequences`, `arca_mock_vouchers`, migración 0003, sin relación con `documents`): `reserve` = una transacción que crea la fila de la secuencia si falta, la bloquea (`SELECT ... FOR UPDATE`), corre `work` y hace commit del comprobante junto con el nuevo último número y fecha; si `work` tira, rollback. Es la que usa la app (`getAppInvoiceAuthorizer`).
 
 **Fallas simuladas** (`ARCA_MOCK_FAIL` o la opción `failure`):
 
@@ -200,3 +200,10 @@ import { getInvoiceAuthorizer } from "@/server/arca";
 - Flujo de un primer intento (con el lock de (f)): `getLastAuthorizedNumber` → `buildAuthorizationRequest({ ..., number: last + 1, issueDate: hoy })` → **guardar número y pedido (a)** → `authorize`.
 - Reintento de un `pending_cae`: `queryVoucher(númeroIntentado)` → encontrado y `isSameVoucher` → tomar CAE; `null` → re-fechar a hoy si cambió el día (e), guardar el nuevo pedido y reenviar (con el mismo número si sigue siendo último + 1; si no, renumerar). `rejected` en un primer intento → se puede anular; en un reenvío, solo después de un `queryVoucher` que dio `null` (c). Los textos para el usuario están en `es.arca` (`unavailableReasons`, `pendingCae`, `rejected`).
 - Mock persistente para la demo: `getInvoiceAuthorizer({ mockStore })` con un `MockAuthorizerStore` respaldado en su propia tabla (ver "Mock").
+- **Implementado (T11)** en `src/server/services/documents/` (`fiscal.ts` tiene el contrato; `invoices.ts`, `credit-notes.ts`): lease por secuencia para (f), intento con el pedido entero commiteado antes de `authorize` (a), reconciliación de todos los intentos desconocidos de la secuencia con `queryVoucher` + `isSameVoucher` antes de pedir un número (b, d), anulación por rechazo solo después de esa verificación (c), re-fechado al día del envío (e). Detalle en `DECISIONES.md` 58–60. Las server actions pasan `getAppInvoiceAuthorizer()` de `src/server/invoice-authorizer.ts`.
+- **Endurecimiento (revisión de T11):**
+  - El lease dura `max(300 s, 2 × maxCallMs + 60 s)`: `InvoiceAuthorizer.maxCallMs` es el peor caso de una llamada (el cliente real declara `4 × ARCA_TIMEOUT_MS`: dos rondas de login WSAA + WSFE). Se renueva antes de cada llamada externa y se verifica (dueño y no vencido) dentro de la transacción que guarda el intento, justo antes de `authorize`; sin lease no se manda nada.
+  - Si al llegar la respuesta el intento ya lo verificó otro (que tomó un lease vencido), no se aplica a ciegas: un `authorized` se confirma con `queryVoucher` + `isSameVoucher` y se adopta; un `unavailable` sobre un intento marcado `absent` deja una fila de re-chequeo para volver a consultar.
+  - Si `getLastAuthorizedNumber` ya cubre un número que esa misma pasada encontró `absent` para uno de nuestros comprobantes (el pedido perdido llegó entre la consulta y esa llamada), se consulta de nuevo antes de tomar último + 1.
+  - Las NC/ND mandan la condición de IVA y el documento del receptor del pedido AUTORIZADO de la factura, no de la ficha actual del cliente.
+  - **Ventana que queda contra ARCA real:** un pedido que hizo timeout y ARCA procesa DESPUÉS de las dos consultas (reconciliación y re-chequeo) y de que ya se mandó otro número para el mismo comprobante deja dos comprobantes para una venta. Requiere que ARCA procese un pedido minutos después del timeout del cliente; sin idempotencia del lado de ARCA no se puede cerrar del todo. Probar en homologación cuánto tarda ARCA en descartar un pedido cortado.

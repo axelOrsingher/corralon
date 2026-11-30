@@ -87,6 +87,13 @@ export interface ChainItem {
    * arrives with T12; until then every credit note is false (credited without return).
    */
   returnsGoods: boolean;
+  /**
+   * The document is a stockpile ("acopio", T17). A stockpile invoice is delivered from the
+   * customer's stockpile pool, never through its chain, so its quantity counts as `stockpiled`
+   * for the delivery capacity of its ancestors (a quote invoiced as stockpile cannot also be
+   * delivered from the quote). Default false.
+   */
+  isStockpile?: boolean;
 }
 
 /** What the subtree of an item holds. Every value is a quantity, never negative in practice. */
@@ -97,8 +104,21 @@ export interface ConvertedTotals {
   credited: Decimal;
   /** Part of `credited` whose credit note brings the goods back. */
   returned: Decimal;
-  /** Delivery notes (issued) minus `returned`. */
+  /**
+   * Delivery notes (issued) minus `returned`: what of the subtree is still out of the yard. Can
+   * be negative for a node whose goods left through an ANCESTOR (delivery note -> invoice ->
+   * credit note with return): only a root item's value is meaningful on its own
+   * (`assertReturnsWithinDeliveries`).
+   */
   delivered: Decimal;
+  /** Delivery notes (issued) of the subtree, returns NOT subtracted (gross). Never negative. */
+  deliveries: Decimal;
+  /**
+   * T17: stockpile invoices (pending_cae | authorized) minus their credit notes. Their goods go
+   * to the customer's stockpile and leave through stockpile deliveries (no origin), so for the
+   * ancestors they count as already on their way out.
+   */
+  stockpiled: Decimal;
 }
 
 /** Statuses in which an item of each type counts. Drafts and voided documents never count. */
@@ -143,10 +163,18 @@ export interface ConversionChainOptions {
  * - Own capacity of X for a target:
  *   - invoice: `X.qty - invoiced(X)`. An invoice item counts itself, so its capacity is what
  *     was credited: an invoice is never invoiced again.
- *   - delivery_note: `X.qty - delivered(X)`; for an invoice item also minus `credited(X)`
- *     (equivalently: minus what was delivered and minus what was credited without return; a
- *     fully credited invoice has nothing left to deliver). A delivery-note item counts itself,
- *     so its capacity is what came back.
+ *   - delivery_note, with `deliveries(X)` the GROSS issued delivery notes of the subtree:
+ *     - invoice item: `X.qty - credited(X) - max(0, deliveries(X) - returned(X))`: what is
+ *       still sold minus what is still out from it (equals
+ *       `X.qty - deliveries(X) - (credited(X) - returned(X))` while the returns are within its
+ *       own deliveries; a fully credited invoice has nothing left to deliver, and goods returned
+ *       that left through an ancestor never raise it above `X.qty - credited(X)`); a stockpile
+ *       invoice item has 0 (T17).
+ *     - any other item: `X.qty - deliveries(X) - stockpiled(X)` (T17: what was invoiced as
+ *       stockpile leaves through the stockpile pool). Returns are ignored, so goods that came
+ *       back never reopen capacity on a quote or delivery note: delivering again after a return
+ *       needs a new sale (conservative, DECISIONES 64). A delivery-note item counts itself, so
+ *       it has 0.
  *   - credit_note: only an invoice item has one, `X.qty - credited(X)`.
  * - What is left to convert from item O to a target is the minimum of the own capacity of O
  *   and of every ancestor of O up to the root item (never below zero). A credit note can only
@@ -200,6 +228,7 @@ export class ConversionChain {
     let credited = ZERO;
     let returned = ZERO;
     let deliveries = ZERO;
+    let stockpiled = ZERO;
     const seen = new Set<number>();
     const stack = [this.item(itemId)];
     while (stack.length > 0) {
@@ -212,10 +241,12 @@ export class ConversionChain {
       switch (counts(node)) {
         case "invoice":
           invoices = invoices.plus(quantity);
+          if (node.isStockpile) stockpiled = stockpiled.plus(quantity);
           break;
         case "credit_note":
           credited = credited.plus(quantity);
           if (node.returnsGoods) returned = returned.plus(quantity);
+          if (node.isStockpile) stockpiled = stockpiled.minus(quantity);
           break;
         case "delivery_note":
           deliveries = deliveries.plus(quantity);
@@ -227,6 +258,8 @@ export class ConversionChain {
       credited,
       returned,
       delivered: deliveries.minus(returned),
+      deliveries,
+      stockpiled,
     };
     this.cache.set(itemId, totals);
     return totals;
@@ -241,12 +274,41 @@ export class ConversionChain {
       case "invoice":
         return quantity.minus(totals.invoiced);
       case "delivery_note":
-        return node.documentType === "invoice"
-          ? quantity.minus(totals.delivered).minus(totals.credited)
-          : quantity.minus(totals.delivered);
+        // A stockpile invoice is never delivered through its chain (T17).
+        if (node.documentType === "invoice" && node.isStockpile) return ZERO;
+        // Invoice: what is still sold (qty - credited) minus what is still out from it
+        // (deliveries - returned, never below zero). While the returns are within its own
+        // deliveries this is `qty - deliveries - (credited - returned)`; goods returned that
+        // left through an ancestor (delivery note -> invoice -> credit note) can never raise it
+        // above `qty - credited` (nor above `qty - deliveries`).
+        // Anything else (quote, delivery note): GROSS deliveries, returns ignored, so goods that
+        // come back never reopen capacity on an ancestor (DECISIONES 49 and 64).
+        if (node.documentType === "invoice") {
+          const out = totals.deliveries.minus(totals.returned);
+          return quantity.minus(totals.credited).minus(out.isNegative() ? ZERO : out);
+        }
+        return quantity.minus(totals.deliveries).minus(totals.stockpiled);
       case "credit_note":
         return node.documentType === "invoice" ? quantity.minus(totals.credited) : null;
     }
+  }
+
+  /**
+   * What of item `itemId` already left the yard, for reports (GROSS, returns not subtracted,
+   * never negative): the most that the item itself or any ancestor shows as delivered in its
+   * subtree, capped at the item's quantity. So an invoice made from a delivery note shows the
+   * delivery note's goods, and an invoice of a quote shows what was delivered from the quote.
+   * When one quote has several invoices, what left from the quote is shown on each of them
+   * (capped): the chain does not say which invoice those goods belong to.
+   */
+  deliveredOf(itemId: number): Decimal {
+    let most = ZERO;
+    for (const node of this.ancestors(itemId)) {
+      const deliveries = this.totals(node.id).deliveries;
+      if (deliveries.greaterThan(most)) most = deliveries;
+    }
+    const quantity = toDecimal(this.item(itemId).quantity);
+    return most.greaterThan(quantity) ? quantity : most;
   }
 
   /** What is still left to put in a new document of type `target` from item `itemId`. */

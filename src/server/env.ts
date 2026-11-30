@@ -160,3 +160,22 @@ export function assertArcaProductionAllowed(environment: ArcaEnvironmentName): v
 export function isSessionCookieSecure(): boolean {
   return process.env.NODE_ENV === "production" && process.env.SESSION_COOKIE_SECURE !== "false";
 }
+
+/**
+ * `APP_BASE_URL`: public address of the app ("https://corralon.example.com"), used to put the
+ * link to a document's PDF in WhatsApp messages (T15). Null when unset or not an http(s) URL:
+ * the message then goes without the link. Returns origin + path only: query, hash and
+ * trailing slashes are dropped ("https://x.com/app/?a=1#b" -> "https://x.com/app").
+ */
+export function getAppBaseUrl(): string | null {
+  const value = process.env.APP_BASE_URL?.trim();
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  return `${url.origin}${url.pathname.replace(/\/+$/, "")}`;
+}

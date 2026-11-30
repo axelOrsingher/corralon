@@ -31,3 +31,31 @@ export {
   movementsWrittenByCaller,
   normalizeNotes,
 } from "./write";
+export {
+  type FiscalContext,
+  type FiscalKey,
+  type ReconcileResult,
+  INVOICES,
+  authorizePending,
+  fiscalContext,
+  issueUnderLease,
+  reconcileSequence,
+  sequenceLeaseSecondsFor,
+  withSequenceLease,
+} from "./fiscal";
+// T12: delivery notes inside a caller's transaction (T17 delivers stockpiles with it).
+export {
+  type DeliveryNoteWriteOptions,
+  DELIVERY_NOTES,
+  createDeliveryNoteInTransaction,
+} from "./delivery-notes";
+export { assertReturnsWithinDeliveries } from "./stock-returns";
+// T17: stockpile writes inside a caller's transaction.
+export {
+  STOCKPILES,
+  assertStockpileRules,
+  availableStockpile,
+  stockpileCreditLines,
+  stockpileTotalCreditSelection,
+} from "./stockpiles";
+export { writeDeliveryMovements } from "./delivery-notes";

@@ -213,6 +213,19 @@ export interface InvoiceAuthorizer {
   /** "mock" or "real", for logs and the admin screen. */
   readonly mode: "mock" | "real";
   /**
+   * ARCA environment of the real authorizer (`homologation` / `production`); absent for the
+   * mock. Recorded on every authorization attempt (T17, DECISIONES 65) so the PDF DEMO legend
+   * follows who authorized.
+   */
+  readonly environment?: "homologation" | "production";
+  /**
+   * Worst-case duration of ONE call of this authorizer, in ms (for the real client, every
+   * round of WSAA login + WSFE call it may make, each bounded by ARCA_TIMEOUT_MS). The caller
+   * derives its sequence lease (f) from it so the lease outlives a call in flight. Omitted:
+   * calls are effectively instant (mock).
+   */
+  readonly maxCallMs?: number;
+  /**
    * Last number ARCA authorized for that point of sale and voucher type (0 when none).
    * Throws `ArcaUnavailableError` when ARCA cannot be reached and `ArcaRequestError` when it
    * answers with errors (point of sale not enabled, ...).

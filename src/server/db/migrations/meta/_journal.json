@@ -22,6 +22,27 @@
       "when": 1795985852185,
       "tag": "0002_documents_item_origin_notes_guards",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795987407787,
+      "tag": "0003_invoicing",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795988857753,
+      "tag": "0004_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795991130696,
+      "tag": "0005_stockpiles_attempt_authorizer",
+      "breakpoints": true
     }
   ]
 }

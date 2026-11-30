@@ -40,6 +40,11 @@ function isFailure<T extends object>(value: Outcome<T>): value is WsfeFailure {
 export class RealInvoiceAuthorizer implements InvoiceAuthorizer {
   readonly mode = "real" as const;
   readonly environment: ArcaEnvironment;
+  /**
+   * `withTicket` makes up to two rounds of (WSAA login + WSFE call), each HTTP call bounded by
+   * `timeoutMs`: at most 4 x timeoutMs per call of this authorizer.
+   */
+  readonly maxCallMs: number;
   private readonly tickets: WsaaTicketProvider;
   private readonly wsfe: WsfeClient;
   private readonly cuit: string;
@@ -50,6 +55,7 @@ export class RealInvoiceAuthorizer implements InvoiceAuthorizer {
     assertProductionAllowed(options.environment);
     this.environment = options.environment;
     this.cuit = options.cuit;
+    this.maxCallMs = 4 * options.timeoutMs;
     this.tickets = new WsaaTicketProvider({
       url: options.urls?.wsaa ?? WSAA_URLS[options.environment],
       service: "wsfe",

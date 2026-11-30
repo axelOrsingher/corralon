@@ -242,6 +242,9 @@ describe("updateArticle", () => {
     const created = await createArticle(db, input({ code: "UPD005", cost: "100" }), actor);
     const list = marginLists[0]!;
     // A margin price that drifted from cost x margin (e.g. imported that way).
+    // Wait so its valid_from cannot collide with the price createArticle just wrote
+    // (unique on article, list, valid_from at millisecond precision).
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await db
       .insert(prices)
       .values({ articleId: created.id, priceListId: list.id, price: "1.00", validFrom: new Date() });

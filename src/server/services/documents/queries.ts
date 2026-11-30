@@ -8,6 +8,7 @@ import type {
   DocumentLetter,
   DocumentStatus,
   DocumentType,
+  PaymentTerm,
   VatCondition,
 } from "@/domain/types";
 import { articles, customers, documentItems, documents, units, users } from "@/server/db/schema";
@@ -56,6 +57,10 @@ export interface DocumentItemDetail {
 
 export interface DocumentDetail extends DocumentSummary {
   notes: string | null;
+  /** Credit notes: the goods come back to the warehouse (T12). */
+  returnsGoods: boolean;
+  /** Invoices: cash or current account (T16); null for other types. */
+  paymentTerm: PaymentTerm | null;
   cae: string | null;
   caeDueDate: string | null;
   userId: number;
@@ -110,6 +115,8 @@ export async function getDocument(db: Db, id: number): Promise<DocumentDetail | 
     .select({
       ...summaryColumns,
       notes: documents.notes,
+      returnsGoods: documents.returnsGoods,
+      paymentTerm: documents.paymentTerm,
       cae: documents.cae,
       caeDueDate: documents.caeDueDate,
       userId: documents.userId,

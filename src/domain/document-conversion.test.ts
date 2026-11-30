@@ -217,6 +217,159 @@ describe("ConversionChain", () => {
   });
 });
 
+describe("ConversionChain: returned goods never reopen capacity beyond what was sold", () => {
+  it("A: delivery note 10 -> invoice -> credit note returning 4: nothing left to deliver", () => {
+    const c = chain([
+      { id: 1, type: "delivery_note", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "10" },
+      { id: 3, origin: 2, type: "credit_note", status: "authorized", qty: "4", returnsGoods: true },
+    ]);
+    expect(left(c, 2, "delivery_note")).toBe("0.000");
+    expect(c.deliveredOf(2).toFixed(3)).toBe("10.000");
+    expect(c.totals(2).returned.toFixed(3)).toBe("4.000");
+  });
+
+  it("B: quote 10 -> delivery 4; quote -> invoice 10 -> credit note returning 4: 6 left", () => {
+    const c = chain([
+      { id: 1, type: "quote", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "4" },
+      { id: 3, origin: 1, type: "invoice", status: "authorized", qty: "10" },
+      { id: 4, origin: 3, type: "credit_note", status: "authorized", qty: "4", returnsGoods: true },
+    ]);
+    expect(left(c, 3, "delivery_note")).toBe("6.000");
+    expect(c.deliveredOf(3).toFixed(3)).toBe("4.000");
+  });
+
+  it("C: delivery note 10 -> invoice -> full credit note with return: nothing left", () => {
+    const c = chain([
+      { id: 1, type: "delivery_note", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "10" },
+      { id: 3, origin: 2, type: "credit_note", status: "authorized", qty: "10", returnsGoods: true },
+    ]);
+    expect(left(c, 2, "delivery_note")).toBe("0.000");
+  });
+
+  it("goods returned that left through the quote never raise the invoice above what is still sold", () => {
+    const c = chain([
+      { id: 1, type: "quote", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "3" },
+      { id: 3, origin: 1, type: "invoice", status: "authorized", qty: "5" },
+      { id: 4, origin: 3, type: "credit_note", status: "authorized", qty: "2", returnsGoods: true },
+    ]);
+    // Sold 5 - 2 = 3; the invoice itself delivered nothing.
+    expect(left(c, 3, "delivery_note")).toBe("3.000");
+  });
+
+  it("a return under the quote's invoice does not reopen the quote (needs a new sale)", () => {
+    const c = chain([
+      { id: 1, type: "quote", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "10" },
+      { id: 3, origin: 2, type: "delivery_note", status: "issued", qty: "10" },
+      { id: 4, origin: 2, type: "credit_note", status: "authorized", qty: "10", returnsGoods: true },
+    ]);
+    expect(left(c, 1, "delivery_note")).toBe("0.000");
+    expect(left(c, 2, "delivery_note")).toBe("0.000");
+    // It can be invoiced again from the quote, but that invoice has nothing to deliver.
+    expect(left(c, 1, "invoice")).toBe("10.000");
+  });
+
+  it("property: random chains never deliver more than the root quantity", () => {
+    // Deterministic PRNG (mulberry32), so a failure can be replayed.
+    const random = (seed: number) => () => {
+      seed = (seed + 0x6d2b79f5) | 0;
+      let t = seed;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const rootTypes: DocumentType[] = ["quote", "invoice", "delivery_note"];
+    for (let run = 0; run < 400; run += 1) {
+      const rnd = random(run + 1);
+      const pick = <T>(list: readonly T[]): T => list[Math.floor(rnd() * list.length)]!;
+      const rootQty = 1 + Math.floor(rnd() * 20);
+      const rootType = pick(rootTypes);
+      const items: ChainItem[] = [
+        {
+          id: 1,
+          originItemId: null,
+          documentId: 10,
+          documentType: rootType,
+          documentStatus: rootType === "invoice" ? "authorized" : "issued",
+          quantity: String(rootQty),
+          returnsGoods: false,
+        },
+      ];
+      const build = () => new ConversionChain(items);
+      const rootDelivered = (c: ConversionChain) => c.totals(1).delivered;
+
+      for (let step = 0; step < 25; step += 1) {
+        const c = build();
+        const action = rnd();
+        if (action < 0.7) {
+          // Convert a random item into a random allowed target, up to what is left.
+          const origin = pick(items);
+          const target = pick(["invoice", "delivery_note", "credit_note"] as const);
+          if (!isConversionAllowed(origin.documentType, origin.documentStatus, target)) continue;
+          const leftNow = c.remaining(origin.id, target);
+          if (leftNow.lessThanOrEqualTo(0)) continue;
+          const quantity = leftNow.times(rnd()).toDecimalPlaces(3, 0).plus("0.001");
+          const id = items.length + 1;
+          const candidate: ChainItem = {
+            id,
+            originItemId: origin.id,
+            documentId: id * 10,
+            documentType: target,
+            documentStatus:
+              target === "delivery_note" ? "issued" : rnd() < 0.7 ? "authorized" : "pending_cae",
+            quantity: (quantity.greaterThan(leftNow) ? leftNow : quantity).toFixed(3),
+            returnsGoods: target === "credit_note" && rnd() < 0.6,
+          };
+          items.push(candidate);
+          // `returns_exceed_delivered`: the service refuses it (nothing written).
+          if (rootDelivered(build()).isNegative()) items.pop();
+        } else {
+          // Status changes: authorize / reject a pending document, void a delivery note or quote.
+          const node = pick(items);
+          const before = node.documentStatus;
+          if (node.documentStatus === "pending_cae") {
+            node.documentStatus = rnd() < 0.5 ? "authorized" : "voided";
+          } else if (
+            (node.documentType === "delivery_note" || node.documentType === "quote") &&
+            node.documentStatus === "issued"
+          ) {
+            node.documentStatus = "voided";
+          } else {
+            continue;
+          }
+          // `delivery_note_has_returns`: the service refuses it.
+          if (rootDelivered(build()).isNegative()) node.documentStatus = before;
+        }
+
+        const after = build();
+        const counted = (type: DocumentType, statuses: DocumentStatus[], returns = false) =>
+          items
+            .filter(
+              (item) =>
+                item.documentType === type &&
+                statuses.includes(item.documentStatus) &&
+                (!returns || item.returnsGoods),
+            )
+            .reduce((sum, item) => sum + Number(item.quantity), 0);
+        const deliveries = counted("delivery_note", ["issued"]);
+        const returns = counted("credit_note", ["authorized", "pending_cae"], true);
+        const context = `run ${run} step ${step}: ${JSON.stringify(items)}`;
+        expect(deliveries - returns, context).toBeLessThanOrEqual(rootQty + 1e-9);
+        expect(deliveries, context).toBeLessThanOrEqual(rootQty + 1e-9);
+        expect(deliveries - returns, context).toBeGreaterThanOrEqual(-1e-9);
+        for (const item of items) {
+          expect(after.deliveredOf(item.id).isNegative(), context).toBe(false);
+          expect(after.remaining(item.id, "delivery_note").isNegative(), context).toBe(false);
+        }
+      }
+    }
+  });
+});
+
 describe("formatDocumentNumber", () => {
   it("pads point of sale and number", () => {
     expect(formatDocumentNumber(3, 23)).toBe("0003-00000023");

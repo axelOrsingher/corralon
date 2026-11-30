@@ -6,19 +6,32 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
+  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import type { PaymentLine } from "../../../domain/payments";
 import { FISCAL_DOCUMENT_TYPES } from "../../../domain/types";
 
 import { articles, units } from "./catalog";
 import { createdAt, id, money, percentage, quantity } from "./columns";
 import { users } from "./company";
 import { customers } from "./customers";
-import { documentLetter, documentStatus, documentType, paymentMethod } from "./enums";
+import {
+  arcaEnvironment,
+  authorizationOutcome,
+  authorizationVerification,
+  authorizerKind,
+  documentLetter,
+  documentStatus,
+  documentType,
+  paymentMethod,
+  paymentTerm,
+} from "./enums";
 
 /** `'invoice', 'credit_note', 'debit_note'`, inlined in CHECK constraints (no bind params there). */
 const fiscalTypesSql = sql.raw(FISCAL_DOCUMENT_TYPES.map((type) => `'${type}'`).join(", "));
@@ -56,6 +69,22 @@ export const documents = pgTable(
     isStockpile: boolean("is_stockpile").notNull().default(false),
     /** Free text printed on the document ("entregar por la tarde"). Null when empty. */
     notes: text("notes"),
+    /**
+     * Credit notes only: the goods come back to the warehouse (T12 writes the `return` stock
+     * movement). Always false for every other type.
+     */
+    returnsGoods: boolean("returns_goods").notNull().default(false),
+    /**
+     * Invoices only: `cash` (a receipt cancels it in the same step, T16) or `account`. Null for
+     * every other type.
+     */
+    paymentTerm: paymentTerm("payment_term"),
+    /**
+     * Cash invoices only: the means of payment given at the sale (`PaymentLine[]`, adding up to
+     * the total), so the receipt that T16 issues when the invoice is authorized (also later, by
+     * a retry) uses them. Null = one `cash` payment for the total. Frozen outside draft.
+     */
+    cashPayments: jsonb("cash_payments").$type<PaymentLine[]>(),
     createdAt: createdAt(),
   },
   // Custom SQL in migrations/0002 (Drizzle does not model triggers): a non-draft document
@@ -80,7 +109,101 @@ export const documents = pgTable(
       "documents_letter_matches_type",
       sql`(${t.type} in (${fiscalTypesSql}) and ${t.letter} in ('A', 'B')) or (${t.type} not in (${fiscalTypesSql}) and ${t.letter} = 'X')`,
     ),
+    check("documents_returns_goods_credit_note", sql`not ${t.returnsGoods} or ${t.type} = 'credit_note'`),
+    check("documents_payment_term_invoice", sql`${t.paymentTerm} is null or ${t.type} = 'invoice'`),
+    check(
+      "documents_cash_payments_cash_invoice",
+      sql`${t.cashPayments} is null or (${t.type} = 'invoice' and ${t.paymentTerm} = 'cash')`,
+    ),
+    // A fiscal document that ARCA rejected releases its number: the number was not used and the
+    // next document of the sequence takes it (docs/ARCA.md). The attempt keeps it in the log.
+    check(
+      "documents_voided_fiscal_without_number",
+      sql`${t.status} <> 'voided' or ${t.type} not in (${fiscalTypesSql}) or ${t.number} is null`,
+    ),
   ],
+);
+
+/**
+ * Log of every attempt to authorize a fiscal document (T11, docs/ARCA.md contract (a)): the
+ * attempted number and the whole request are stored and committed BEFORE calling the
+ * authorizer, the answer is written afterwards. Shows the counter why a document is pending or
+ * was rejected, and lets a retry recognise an attempt whose answer was lost (`queryVoucher` +
+ * `isSameVoucher` against `request`). Rows are only inserted and then completed once
+ * (outcome / verification); nothing is deleted.
+ */
+export const documentAuthorizationAttempts = pgTable(
+  "document_authorization_attempts",
+  {
+    id: id(),
+    documentId: integer("document_id")
+      .notNull()
+      .references(() => documents.id),
+    pointOfSale: integer("point_of_sale").notNull(),
+    /** ARCA `CbteTipo` (1 invoice A, 6 invoice B, 3 credit note A, 8 credit note B...). */
+    voucherType: integer("voucher_type").notNull(),
+    /** Number asked for; null when nothing was sent (`not_sent`). */
+    number: integer("number"),
+    issueDate: date("issue_date", { mode: "string" }),
+    /** `AuthorizationRequest` exactly as sent; null when nothing was sent. */
+    request: jsonb("request"),
+    outcome: authorizationOutcome("outcome").notNull(),
+    /** Result of the `queryVoucher` that resolved an unknown outcome (`sent` / `unavailable`). */
+    verification: authorizationVerification("verification"),
+    /** `UnavailableReason` when ARCA could not be reached. */
+    unavailableReason: text("unavailable_reason"),
+    /** Technical detail for the admin (not for the counter). */
+    detail: text("detail"),
+    /** `ArcaMessage[]` of a rejection. */
+    errors: jsonb("errors"),
+    /** `ArcaMessage[]` ARCA attached (it can authorize with observations). */
+    observations: jsonb("observations"),
+    cae: text("cae"),
+    /**
+     * Authorizer that made this attempt (migration 0005): `mock` (demo) or `real`. Null on rows
+     * written before it existed (the PDF then infers it, DECISIONES 65).
+     */
+    authorizer: authorizerKind("authorizer"),
+    /** Environment of the real authorizer; null for the mock and for old rows. */
+    environment: arcaEnvironment("environment"),
+    /** Null for system actions (an automatic retry). */
+    userId: integer("user_id").references(() => users.id),
+    createdAt: createdAt(),
+    /** When the outcome or the verification was recorded. */
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("document_authorization_attempts_document_id_idx").on(t.documentId),
+    index("document_authorization_attempts_user_id_idx").on(t.userId),
+    check(
+      "document_authorization_attempts_sent_has_request",
+      sql`${t.outcome} = 'not_sent' or (${t.number} is not null and ${t.issueDate} is not null and ${t.request} is not null)`,
+    ),
+    // Only the real authorizer has an ARCA environment.
+    check(
+      "document_authorization_attempts_environment_real",
+      sql`${t.environment} is null or ${t.authorizer} = 'real'`,
+    ),
+  ],
+);
+
+/**
+ * Serializes "last authorized number -> authorize" per (point of sale, ARCA voucher type)
+ * across processes (docs/ARCA.md contract (f)). The authorizer call cannot run inside a
+ * transaction (the attempt must be committed before it), so the lock is a lease row instead of
+ * a row lock: acquired with an upsert that only wins when the row is free or expired, released
+ * when done. A process that dies holding it blocks that sequence until `expires_at`.
+ */
+export const fiscalSequenceLeases = pgTable(
+  "fiscal_sequence_leases",
+  {
+    pointOfSale: integer("point_of_sale").notNull(),
+    voucherType: integer("voucher_type").notNull(),
+    holder: text("holder").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.pointOfSale, t.voucherType] })],
 );
 
 export const documentItems = pgTable(

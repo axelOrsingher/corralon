@@ -7,7 +7,8 @@ import {
 } from "@/domain/document-conversion";
 import { DomainError } from "@/domain/errors";
 import { type Decimal, ZERO, formatQuantity, toDecimal, toQuantityString } from "@/domain/money";
-import type { DocumentType } from "@/domain/types";
+import type { PaymentLine } from "@/domain/payments";
+import type { DocumentType, PaymentTerm } from "@/domain/types";
 import { articles, documentItems, documents } from "@/server/db/schema";
 import type { Db } from "@/server/db/types";
 
@@ -142,6 +143,12 @@ export interface CreatedFromOrigin extends InsertedDocument {
 export interface ConvertDocumentInput extends CreateFromOriginInput {
   /** `issued` (delivery notes) or `pending_cae` (fiscal) need `movements`. */
   status: "draft" | "issued" | "pending_cae";
+  /** Credit notes only: the goods come back (T12 moves the stock). */
+  returnsGoods?: boolean;
+  /** Invoices only. */
+  paymentTerm?: PaymentTerm | null;
+  /** Cash invoices only (T16): the means of payment of the sale, normalized. */
+  cashPayments?: readonly PaymentLine[] | null;
 }
 
 /**
@@ -159,6 +166,11 @@ export async function convertDocument(
   const { root, document: origin } = await lockChain(tx, input.originId);
   const target = input.type;
   assertConversion(origin.type, origin.status, target);
+  // T17: only an invoice (and its credit note) can be flagged stockpile; a stockpile delivery
+  // has no origin and is issued from Acopios.
+  if (input.isStockpile === true && target !== "invoice" && target !== "credit_note") {
+    throw new DomainError("stockpile_invalid_target");
+  }
   const date = resolveDocumentDate(input.date, target);
   const notes = normalizeNotes(input.notes);
 
@@ -180,6 +192,9 @@ export async function convertDocument(
       isStockpile: input.isStockpile ?? origin.isStockpile,
       notes,
       items,
+      returnsGoods: input.returnsGoods,
+      paymentTerm: input.paymentTerm,
+      cashPayments: input.cashPayments,
     },
     actor,
     { movements },

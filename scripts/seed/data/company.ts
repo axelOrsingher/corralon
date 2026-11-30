@@ -17,12 +17,19 @@ export const COMPANY: {
   vatCondition: VatCondition;
   arcaPointOfSale: number;
   monotaxInvoiceLetter: MonotaxInvoiceLetter;
+  address: string;
+  grossIncomeNumber: string;
+  activityStartDate: string;
 } = {
   legalName: "Corralón Las Sierras S.A.",
   taxId: buildCuit("30", "71583246"),
   vatCondition: "vat_registered",
   arcaPointOfSale: 3,
   monotaxInvoiceLetter: "A",
+  address: "Av. Juan B. Justo 1450, Tandil (7000), Buenos Aires",
+  // In the Province of Buenos Aires (ARBA) the gross income number is the CUIT.
+  grossIncomeNumber: buildCuit("30", "71583246"),
+  activityStartDate: "2009-03-02",
 };
 
 /** Password of every demo user. */

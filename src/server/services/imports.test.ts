@@ -21,6 +21,7 @@ import {
   categories,
   currentStock,
   customers,
+  documentItems,
   documents,
   pendingStockpile,
   priceHistory,
@@ -32,6 +33,7 @@ import {
   suppliers,
   users,
 } from "@/server/db/schema";
+import { createInMemoryMockStore, createMockAuthorizer } from "@/server/arca/mock";
 import { createTestDb, type TestDb } from "@/server/db/testing";
 import type { Db } from "@/server/db/types";
 
@@ -51,6 +53,7 @@ import {
   previewImport,
   translateImportWriteError,
 } from "./imports";
+import { issueCreditNote, issueInvoice, issueStockpileDelivery, retryPendingInvoice } from "./documents";
 import { changeArticleCost } from "./pricing";
 
 let testDb: TestDb;
@@ -802,6 +805,68 @@ describe("opening balances", () => {
         ),
       ),
     ).toBe("import_preview_stale");
+  });
+
+  it("stockpile: invoices and deliveries count as operations; the override targets what can be withdrawn", async () => {
+    const [target] = await db
+      .select({ id: customers.id, docNumber: customers.docNumber })
+      .from(customers)
+      .where(
+        and(
+          isNotNull(customers.docNumber),
+          eq(customers.vatCondition, "final_consumer"),
+          eq(customers.active, true),
+          sql`not exists (select 1 from ${stockpileMovements} m where m.customer_id = ${customers.id})`,
+        ),
+      )
+      .orderBy(desc(customers.id))
+      .limit(1);
+    const article = await articleByCode("CEM006");
+    const store = createInMemoryMockStore();
+    const invoice = await issueInvoice(
+      db,
+      createMockAuthorizer({ store }),
+      {
+        customerId: target!.id,
+        items: [{ articleId: article.id, quantity: "10", unitPrice: "100.00" }],
+        paymentTerm: "account",
+        isStockpile: true,
+      },
+      actor,
+    );
+    expect(invoice.status).toBe("authorized");
+    await issueStockpileDelivery(db, { customerId: target!.id, items: [{ articleId: article.id, quantity: "4" }] }, actor);
+    // A stockpile credit note waiting for its CAE reserves 2 of the 6 pending.
+    const [line] = await db.select().from(documentItems).where(eq(documentItems.documentId, invoice.id));
+    const credit = await issueCreditNote(
+      db,
+      createMockAuthorizer({ store, failure: { mode: "unavailable" } }),
+      { invoiceId: invoice.id, selection: [{ originItemId: line!.id, quantity: "2" }] },
+      actor,
+    );
+    expect(credit.status).toBe("pending_cae");
+
+    const file = csv("acopios-ops.csv", ["CUIT;Código;Pendiente", `${target!.docNumber};${article.code};20`]);
+    const before = await rowCounts();
+    const again = await runImport("opening_stockpile", file);
+    expect(again.preview.diff.rows[0]).toMatchObject({ status: "error", errors: [{ code: "has_operations" }] });
+    expect(again.result.movements).toBe(0);
+    expect(await rowCounts()).toEqual({ ...before, auditLog: before.auditLog + 1 });
+
+    const replaced = await runImport("opening_stockpile", file, { replaceBalancesWithOperations: true });
+    // Against what can be withdrawn now (6 pending − 2 reserved), not the pool.
+    expect(replaced.preview.diff.rows[0]).toMatchObject({ status: "changed", delta: "16.000" });
+    const pendingNow = async () => {
+      const [row] = await db
+        .select({ quantity: pendingStockpile.quantity })
+        .from(pendingStockpile)
+        .where(and(eq(pendingStockpile.customerId, target!.id), eq(pendingStockpile.articleId, article.id)));
+      return row!.quantity;
+    };
+    expect(await pendingNow()).toBe("22.000");
+    // When the credit note is authorized the customer is left with exactly what the file said.
+    expect((await retryPendingInvoice(db, createMockAuthorizer({ store }), credit.id, actor)).status).toBe("authorized");
+    expect(await pendingNow()).toBe("20.000");
   });
 });
 

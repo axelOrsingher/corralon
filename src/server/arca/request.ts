@@ -70,7 +70,11 @@ function assertIsoDate(value: string, name: string): void {
   }
 }
 
-function customerDocument(
+/**
+ * ARCA document type and number of the customer, as they go in the request (and in the QR,
+ * T15): no document -> 99 / "0".
+ */
+export function customerDocument(
   customer: AuthorizationDocumentInput["customer"],
 ): Pick<AuthorizationRequest["customer"], "docType" | "docNumber"> {
   const text = customer.docNumber?.trim() ?? "";
