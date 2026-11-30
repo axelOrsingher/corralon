@@ -8,17 +8,19 @@ Fuente: sitio público de Ábaco Software (abacosoftware.com.ar, consultado nov 
 
 Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que lo pidan).
 
+✅ = implementado en la demo de la Vuelta 1 (ver `docs/ESTADO.md` para limitaciones). La facturación ARCA está hecha contra un simulador; el cliente real está escrito y sin probar.
+
 ## Ventas y comprobantes
 
 | Feature | Origen | Prioridad |
 |---|---|---|
-| Facturación electrónica ARCA (A, B) | [Ábaco] | MVP |
-| Notas de crédito / débito | [Rubro] | MVP |
-| Presupuestos | [Ábaco] | MVP |
-| Remitos (emisión rápida) | [Ábaco] | MVP |
-| Convertir presupuesto → factura/remito sin re-tipear | [Rubro] | MVP |
+| ✅ Facturación electrónica ARCA (A, B) | [Ábaco] | MVP |
+| ✅ Notas de crédito / débito | [Rubro] | MVP — hecha la nota de crédito; la de débito está en el modelo, sin pantalla |
+| ✅ Presupuestos | [Ábaco] | MVP |
+| ✅ Remitos (emisión rápida) | [Ábaco] | MVP |
+| ✅ Convertir presupuesto → factura/remito sin re-tipear | [Rubro] | MVP |
 | Facturación de pedidos por lote | [Ábaco] | v2 |
-| Desglose de bonificaciones / descuentos por ítem y por cliente | [Ábaco] | MVP (simple) → v2 (completo) |
+| ✅ Desglose de bonificaciones / descuentos por ítem y por cliente | [Ábaco] | MVP (simple) → v2 (completo) — hecho el descuento por ítem |
 | Multimoneda (facturar en USD) | [Ábaco] | No (salvo que lo usen) |
 | Factura de crédito electrónica MiPyME | [Rubro][Confirmar] | v3 |
 
@@ -26,29 +28,29 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 
 | Feature | Origen | Prioridad |
 |---|---|---|
-| Acopios: venta anticipada con saldo a retirar | [Ábaco] | MVP |
-| Entregas parciales contra acopio | [Ábaco] | MVP |
-| Consulta "qué le debemos a cada cliente" | [Rubro] | MVP |
-| Acopio congelado en unidades vs. saldo en pesos | [Confirmar] | MVP (decidir modelo) |
+| ✅ Acopios: venta anticipada con saldo a retirar | [Ábaco] | MVP |
+| ✅ Entregas parciales contra acopio | [Ábaco] | MVP |
+| ✅ Consulta "qué le debemos a cada cliente" | [Rubro] | MVP |
+| Acopio congelado en unidades vs. saldo en pesos | [Confirmar] | MVP (decidir modelo) — implementado en unidades; el cambio a pesos está descripto en `MODELO-DATOS.md` |
 
 ## Artículos y precios
 
 | Feature | Origen | Prioridad |
 |---|---|---|
-| Artículos y categorías sin límite | [Ábaco] | MVP |
-| Múltiples listas de precios | [Ábaco] | MVP |
-| Actualización automática / masiva de precios (por % y por proveedor) | [Ábaco] | MVP |
-| Importar lista de proveedor desde Excel/CSV | [Rubro] | MVP |
+| ✅ Artículos y categorías sin límite | [Ábaco] | MVP |
+| ✅ Múltiples listas de precios | [Ábaco] | MVP |
+| ✅ Actualización automática / masiva de precios (por % y por proveedor) | [Ábaco] | MVP |
+| ✅ Importar lista de proveedor desde Excel/CSV | [Rubro] | MVP |
 | Actualización de precios hecha por el proveedor del software (servicio de Ábaco en plan Full) | [Ábaco] | MVP → reemplazar con importación/IA (ver IDEAS) |
-| Historial de precios | [Rubro] | MVP |
-| Unidades de medida y conversiones (bolsa, m³, m², barra, kg) | [Rubro] | MVP |
+| ✅ Historial de precios | [Rubro] | MVP |
+| ✅ Unidades de medida y conversiones (bolsa, m³, m², barra, kg) | [Rubro] | MVP — hechas las unidades; sin conversiones entre unidades |
 | Código de barras | [Rubro][Confirmar] | v2 |
 
 ## Stock
 
 | Feature | Origen | Prioridad |
 |---|---|---|
-| Control de stock | [Ábaco] | MVP |
+| ✅ Control de stock | [Ábaco] | MVP |
 | Alertas de stock mínimo | [Rubro] | v2 |
 | Stock por ubicación / depósito | [Ábaco] (agronomías) | v2 si tienen más de un depósito |
 | Ajustes e inventario físico | [Rubro] | v2 |
@@ -57,10 +59,10 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 
 | Feature | Origen | Prioridad |
 |---|---|---|
-| Base de clientes centralizada | [Ábaco] | MVP |
-| Cuentas corrientes | [Ábaco] | MVP |
-| Cobros y aplicación de pagos a comprobantes | [Ábaco] | MVP |
-| Resumen de cuenta para enviar al cliente | [Rubro] | MVP |
+| ✅ Base de clientes centralizada | [Ábaco] | MVP |
+| ✅ Cuentas corrientes | [Ábaco] | MVP |
+| ✅ Cobros y aplicación de pagos a comprobantes | [Ábaco] | MVP |
+| ✅ Resumen de cuenta para enviar al cliente | [Rubro] | MVP |
 | Cheques (propios y de terceros, cartera) | [Rubro][Confirmar] | v2 |
 | Límite de crédito por cliente | [Rubro] | v2 |
 
@@ -68,7 +70,7 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 
 | Feature | Origen | Prioridad |
 |---|---|---|
-| Proveedores | [Rubro] | MVP (datos básicos) |
+| ✅ Proveedores | [Rubro] | MVP (datos básicos) |
 | Recepción de mercadería (entrada de stock) | [Rubro] | v2 |
 | Facturas de compra y cuenta corriente proveedores | [Rubro] | v2 |
 
@@ -77,7 +79,7 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 | Feature | Origen | Prioridad |
 |---|---|---|
 | Caja diaria (apertura/cierre, medios de pago) | [Rubro] | v2 |
-| Informes estadísticos exportables | [Ábaco] | MVP (ventas y deudores) → v2 |
+| ✅ Informes estadísticos exportables | [Ábaco] | MVP (ventas y deudores) → v2 |
 | Libro IVA ventas | [Rubro] | v2 |
 
 ## Integraciones y extras
@@ -87,10 +89,10 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 | Integración ecommerce (Tienda Nube, Mercado Libre, WooCommerce) | [Ábaco] | v3 [Confirmar] |
 | Medios de pago | [Ábaco] | v3 |
 | Balanzas | [Ábaco] | No |
-| App para celulares/tablets | [Ábaco] (distribuidores) | MVP vía PWA |
+| App para celulares/tablets | [Ábaco] (distribuidores) | MVP vía PWA — las pantallas de depósito están hechas para celular; falta el manifest para instalarla y no funciona sin conexión |
 | Armado de cargas para reparto | [Ábaco] (distribuidores) | v3 |
 | Multiempresa | [Ábaco] (plan Full) | No |
-| Usuarios ilimitados con permisos por rol | [Ábaco] | MVP (roles básicos) |
+| ✅ Usuarios ilimitados con permisos por rol | [Ábaco] | MVP (roles básicos) |
 | Soporte técnico mensual (2–6 hs) | [Ábaco] | Incluir en el abono |
 
 ## Resumen del MVP

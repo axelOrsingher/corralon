@@ -2,7 +2,7 @@
 
 Sistema de gestión a medida para un corralón de materiales de Tandil que hoy usa **Ábaco Software** (Tandil, plan ~$180–200k/mes con IVA). Objetivo: reemplazar a Ábaco en el uso diario con algo más simple, rápido y barato, y después sumar features que Ábaco no tiene.
 
-**Estado:** pre-relevamiento. Todavía no vimos cómo usan Ábaco en el mostrador. Todo lo que dice "a confirmar" se valida con el cliente antes de codear.
+**Estado:** demo del MVP (Vuelta 1) casi completa, pre-relevamiento. Todavía no vimos cómo usan Ábaco en el mostrador. Todo lo que dice "a confirmar" se valida con el cliente antes de codear. El estado al día, qué falta y cómo levantar el proyecto están en `docs/ESTADO.md`.
 
 ## Qué es el producto (leer antes de tocar código)
 
@@ -51,6 +51,7 @@ Principio central: **todo saldo es la suma de movimientos**. Nunca guardar "stoc
 
 ## Documentos
 
+- `docs/ESTADO.md` — **dónde estamos y qué falta**: qué está hecho, qué queda, limitaciones conocidas y cómo levantar el proyecto. Es la puerta de entrada para quien se suma.
 - `docs/FEATURES.md` — features de Ábaco relevantes (inventario) y qué entra al MVP.
 - `docs/ROADMAP.md` — fases.
 - `docs/MODELO-DATOS.md` — borrador de tablas.
@@ -65,6 +66,6 @@ Subagentes en `.claude/agents/`: `implementer` (una tarea acotada con tests) y `
 ## Cómo trabajar en este repo
 
 - **Idioma: código, nombres de archivos, tablas, columnas, variables, comentarios, commits y ramas en INGLÉS. Todo lo visible para el usuario (UI, mensajes, PDFs) en ESPAÑOL (Argentina).** Los textos de UI van centralizados (ej. `src/i18n/es.ts`), no hardcodeados por todos lados.
-- **Mantener los .md actualizados**: cada cambio de alcance, modelo de datos o decisión técnica se refleja en `CLAUDE.md` y en `docs/` en el mismo commit. Marcar en `docs/FEATURES.md` lo que ya está hecho.
+- **Mantener los .md actualizados** (hay varias personas trabajando en el repo y se guían por ellos): cada cambio de alcance, modelo de datos o decisión técnica se refleja en `CLAUDE.md` y en `docs/` en el mismo commit. Marcar en `docs/FEATURES.md` lo que ya está hecho. **Todo commit que cierra, abre o cambia el estado de una tarea actualiza `docs/ESTADO.md`** (fecha, qué está hecho, qué falta, limitaciones conocidas); las decisiones nuevas van a `docs/DECISIONES.md` y lo que dependa del cliente, también a `docs/PREGUNTAS-CLIENTE.md`.
 - Antes de implementar un módulo, revisar si tiene "a confirmar" en estos docs y preguntar.
 - Probar facturación SIEMPRE en homologación de ARCA antes de producción.
