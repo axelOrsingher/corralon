@@ -23,13 +23,13 @@ import { t } from "@/i18n/es";
 import { firstValue, parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import type { Db } from "@/server/db/types";
 import { getCompanySettings } from "@/server/services/company";
 import {
   type AuthorizationAttempt,
   type DocumentDetail,
   type DocumentSummary,
   type ItemConversionStatus,
+  type StockpileCreditLine,
   documentLabel,
   getAuthorizationAttempts,
   getConversionStatus,
@@ -106,15 +106,25 @@ function anyLeft(items: ItemConversionStatus[], target: "invoice" | "delivery_no
   return items.some((item) => toDecimal(item.remaining[target]).greaterThan(0));
 }
 
+type StockpilePreview = Map<number, StockpileCreditLine>;
+
+function LineField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
 /** Credit note lines of an authorized invoice: the stockpile rules when it is an acopio. */
-async function creditLinesOf(
-  db: Db,
+function creditLinesOf(
   document: DocumentDetail,
   status: Map<number, ItemConversionStatus>,
-): Promise<CreditableLine[]> {
+  preview: StockpilePreview | null,
+): CreditableLine[] {
   if (document.type !== "invoice" || document.status !== "authorized") return [];
-  if (document.isStockpile) {
-    const preview = new Map((await getStockpileCreditPreview(db, document.id)).map((line) => [line.itemId, line]));
+  if (preview !== null) {
     return document.items.flatMap((item) => {
       const line = preview.get(item.id);
       if (!line || !toDecimal(line.creditable).greaterThan(0)) return [];
@@ -201,13 +211,49 @@ export default async function CounterDocumentPage({
     document.type === "quote" && document.status === "draft" && document.originId === null
       ? editorPath({ draftId: document.id })
       : null;
-  const creditLines = await creditLinesOf(db, document, status);
+  const stockpilePreview =
+    document.type === "invoice" && document.status === "authorized" && document.isStockpile
+      ? new Map((await getStockpileCreditPreview(db, document.id)).map((line) => [line.itemId, line]))
+      : null;
+  const creditLines = creditLinesOf(document, status, stockpilePreview);
 
   const technical = attempts.filter(isTechnicalAttempt);
   const visibleAttempts = attempts.filter((attempt) => !isTechnicalAttempt(attempt));
   const showInvoiced = document.type !== "invoice" && document.type !== "credit_note";
   const showDelivered = document.type !== "delivery_note" && document.type !== "credit_note";
   const showCredited = document.type === "invoice";
+
+  const priceLabel = showGross ? t("counter.lines.columns.priceGross") : t("counter.lines.columns.priceNet");
+  const amountLabel = showGross ? t("counter.lines.columns.amountGross") : t("counter.lines.columns.amountNet");
+  const deliveredLabel = document.isStockpile ? t("documents.conversion.withdrawn") : t("documents.conversion.delivered");
+  const lineViews = document.items.map((item, index) => {
+    const line = status.get(item.id);
+    const pendingParts = line
+      ? (["invoice", "delivery_note"] as const)
+          .filter((target) => toDecimal(line.remaining[target]).greaterThan(0))
+          .map((target) => t(`documents.conversion.left.${target}`, { quantity: formatQuantity(line.remaining[target]) }))
+      : [];
+    const withdrawn = stockpilePreview?.get(item.id);
+    return {
+      id: item.id,
+      code: item.articleCode,
+      description: item.description,
+      quantity: `${formatQuantity(item.quantity)} ${unitText(item.unitCode)}`,
+      price: formatMoney(showGross ? unitPriceWithVat(item.unitPrice, item.vatRate) : item.unitPrice),
+      discount: toDecimal(item.discountPct).isZero() ? "—" : formatPercentage(item.discountPct),
+      amount: formatMoney(grossAmounts ? grossAmounts[index]! : item.subtotal),
+      invoiced: line ? formatQuantity(line.invoiced) : "—",
+      delivered: document.isStockpile
+        ? withdrawn
+          ? formatQuantity(withdrawn.alreadyWithdrawn)
+          : "—"
+        : line
+          ? formatQuantity(line.delivered)
+          : "—",
+      credited: line ? formatQuantity(line.credited) : "—",
+      pending: pendingParts.length === 0 ? null : pendingParts.join(" · "),
+    };
+  });
 
   return (
     <main className="flex w-full max-w-6xl flex-1 flex-col gap-5 p-4 md:p-8">
@@ -309,73 +355,68 @@ export default async function CounterDocumentPage({
             </p>
           ) : null}
         </div>
-        <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
-          <table className="w-full min-w-[52rem] text-sm">
-            <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
-                <th className="text-left">{t("counter.lines.columns.code")}</th>
-                <th className="text-left">{t("counter.lines.columns.description")}</th>
-                <th className="text-right">{t("counter.lines.columns.quantity")}</th>
-                <th className="text-right">
-                  {showGross ? t("counter.lines.columns.priceGross") : t("counter.lines.columns.priceNet")}
-                </th>
-                <th className="text-right">{t("counter.lines.columns.discount")}</th>
-                <th className="text-right">
-                  {showGross ? t("counter.lines.columns.amountGross") : t("counter.lines.columns.amountNet")}
-                </th>
-                {showInvoiced ? <th className="text-right">{t("documents.conversion.invoiced")}</th> : null}
-                {showDelivered ? <th className="text-right">{t("documents.conversion.delivered")}</th> : null}
-                {showCredited ? <th className="text-right">{t("documents.conversion.credited")}</th> : null}
-                <th className="text-left">{t("documents.conversion.pending")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {document.items.map((item, index) => {
-                const line = status.get(item.id);
-                const pendingParts = line
-                  ? (["invoice", "delivery_note", "credit_note"] as const)
-                      .filter((target) => toDecimal(line.remaining[target]).greaterThan(0))
-                      .map((target) =>
-                        t(`documents.conversion.left.${target}`, { quantity: formatQuantity(line.remaining[target]) }),
-                      )
-                  : [];
-                return (
-                  <tr key={item.id} className="border-t align-top">
-                    <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{item.articleCode}</td>
-                    <td className="max-w-96 px-3 py-2 break-words">{item.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatQuantity(item.quantity)} {unitText(item.unitCode)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatMoney(showGross ? unitPriceWithVat(item.unitPrice, item.vatRate) : item.unitPrice)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {toDecimal(item.discountPct).isZero() ? "—" : formatPercentage(item.discountPct)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatMoney(grossAmounts ? grossAmounts[index]! : item.subtotal)}
-                    </td>
-                    {showInvoiced ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.invoiced) : "—"}</td>
-                    ) : null}
-                    {showDelivered ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.delivered) : "—"}</td>
-                    ) : null}
-                    {showCredited ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.credited) : "—"}</td>
-                    ) : null}
-                    <td className="px-3 py-2 text-xs">
-                      {pendingParts.length === 0 ? (
-                        <span className="text-muted-foreground">{t("documents.conversion.nothing")}</span>
-                      ) : (
-                        pendingParts.join(" · ")
-                      )}
-                    </td>
+        <div className="@container">
+          <div className="hidden overflow-x-auto rounded-xl ring-1 ring-foreground/10 @3xl:block">
+            <table className="w-full min-w-[52rem] text-sm">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
+                  <th className="text-left">{t("counter.lines.columns.code")}</th>
+                  <th className="text-left">{t("counter.lines.columns.description")}</th>
+                  <th className="text-right">{t("counter.lines.columns.quantity")}</th>
+                  <th className="text-right">{priceLabel}</th>
+                  <th className="text-right">{t("counter.lines.columns.discount")}</th>
+                  <th className="text-right">{amountLabel}</th>
+                  {showInvoiced ? <th className="text-right">{t("documents.conversion.invoiced")}</th> : null}
+                  {showDelivered ? <th className="text-right">{deliveredLabel}</th> : null}
+                  {showCredited ? <th className="text-right">{t("documents.conversion.credited")}</th> : null}
+                  <th className="text-left">{t("documents.conversion.pending")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lineViews.map((line) => (
+                  <tr key={line.id} className="border-t align-top">
+                    <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{line.code}</td>
+                    <td className="max-w-96 px-3 py-2 break-words">{line.description}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.quantity}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.price}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.discount}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.amount}</td>
+                    {showInvoiced ? <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.invoiced}</td> : null}
+                    {showDelivered ? <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.delivered}</td> : null}
+                    {showCredited ? <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.credited}</td> : null}
+                    <td className="px-3 py-2 text-xs">{line.pending ?? <span className="text-muted-foreground">{t("documents.conversion.nothing")}</span>}</td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="flex flex-col gap-3 @3xl:hidden">
+            {lineViews.map((line) => (
+              <li key={line.id} className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium break-words">{line.description}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{line.code}</p>
+                  </div>
+                  <span className="text-right font-medium tabular-nums whitespace-nowrap">{line.amount}</span>
+                </div>
+                <dl className="grid grid-cols-3 gap-x-3 gap-y-2 border-t pt-3 text-sm">
+                  <LineField label={t("counter.lines.columns.quantity")}>{line.quantity}</LineField>
+                  <LineField label={priceLabel}>{line.price}</LineField>
+                  <LineField label={t("counter.lines.columns.discount")}>{line.discount}</LineField>
+                </dl>
+                <dl className="grid grid-cols-3 gap-x-3 gap-y-2 border-t pt-3 text-sm">
+                  {showInvoiced ? <LineField label={t("documents.conversion.invoiced")}>{line.invoiced}</LineField> : null}
+                  {showDelivered ? <LineField label={deliveredLabel}>{line.delivered}</LineField> : null}
+                  {showCredited ? <LineField label={t("documents.conversion.credited")}>{line.credited}</LineField> : null}
+                  <LineField label={t("documents.conversion.pending")}>
+                    {line.pending ?? <span className="text-muted-foreground">{t("documents.conversion.nothing")}</span>}
+                  </LineField>
+                </dl>
+              </li>
+            ))}
+          </ul>
         </div>
         <dl className="ml-auto flex w-full max-w-xs flex-col gap-1 text-sm">
           <div className="flex justify-between">

@@ -1779,13 +1779,13 @@ export const es = {
     conversion: {
       invoiced: "Facturado",
       delivered: "Entregado",
+      withdrawn: "Retirado",
       credited: "Acreditado",
       pending: "Pendiente",
       nothing: "Nada",
       left: {
         invoice: "facturar {quantity}",
         delivery_note: "entregar {quantity}",
-        credit_note: "acreditar {quantity}",
       },
     },
     errors: {
