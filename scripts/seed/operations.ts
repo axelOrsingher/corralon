@@ -15,8 +15,8 @@ import {
   customers,
   documentItems,
   documents,
+  pendingStockpile,
   priceHistory,
-  stockpileMovements,
   suppliers,
   units,
   users,
@@ -1142,8 +1142,9 @@ export async function summarizeOperations(db: Db, today: string): Promise<Operat
     .from(currentStock)
     .where(sql`${currentStock.quantity} < 0`);
   const [stockpileCustomers] = await db
-    .select({ count: sql<number>`count(distinct ${stockpileMovements.customerId})::int` })
-    .from(stockpileMovements);
+    .select({ count: sql<number>`count(distinct ${pendingStockpile.customerId})::int` })
+    .from(pendingStockpile)
+    .where(sql`${pendingStockpile.quantity} > 0`);
   const owed = await listPendingByArticle(db);
   const windowStart = addDays(today, -(WINDOW_DAYS - 1));
   const [priceChanges] = await db

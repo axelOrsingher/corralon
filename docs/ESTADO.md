@@ -59,20 +59,26 @@ Todo lo de esta tabla está en `main`, con tests, y pasó por una revisión inde
 
 El detalle por feature, con ✅ en lo terminado, está en `docs/FEATURES.md`.
 
-**Datos de la demo.** `pnpm db:seed` carga 310 artículos, 5 proveedores, 3 listas, 40 clientes y dos meses de operación simulada creada a través de los servicios reales: unos 1.670 comprobantes (alrededor de 550 facturas, 570 remitos, 515 recibos, 7 notas de crédito), 3 facturas pendientes de CAE y 1 rechazada para mostrar el reintento, 17 clientes con deuda, 6 acopios con entregas parciales y un artículo con faltante. Usa la fecha del día, así que los comprobantes cambian de un día para otro (`DECISIONES.md` 85 y 86).
+**Datos de la demo.** `pnpm db:seed` carga 310 artículos, 5 proveedores, 3 listas, 40 clientes y dos meses de operación simulada creada a través de los servicios reales: unos 1.670 comprobantes (alrededor de 550 facturas, 570 remitos, 515 recibos, 7 notas de crédito), 3 facturas pendientes de CAE y 1 rechazada para mostrar el reintento, 17 clientes con deuda, 5 clientes con acopio pendiente (entregas parciales) y 1 que ya retiró todo y un artículo con faltante. Usa la fecha del día, así que los comprobantes cambian de un día para otro (`DECISIONES.md` 85 y 86).
 
 ## Qué falta para cerrar la Vuelta 1
 
 | Tarea | Estado | Qué queda |
 |---|---|---|
-| T21 — recorrida final y docs | En curso | Recorrer toda la demo en un navegador y corregir lo que aparezca. |
+| T21 — recorrida final y docs | En curso | Primera recorrida hecha el 2026-11-30 (ver abajo). Quedan los puntos sin verificar y las observaciones abiertas. |
 
-**Sin verificar en un navegador real** (lo cubren tests, pero nadie lo vio en pantalla después de sus últimas correcciones):
+**Recorrida del 2026-11-30.** Se verificó en el navegador: login de los tres roles, venta de varios ítems solo con teclado (`5*CÓDIGO`, búsqueda, Enter → cantidad → Enter), la pregunta de cantidad ambigua en m³, facturación B con F4 (cobro y remito en un paso), detalle del comprobante, reportes (inicio y ventas por período), inicio del depósito y acopios. Se corrigió que los montos de las tarjetas de reportes se partían en dos renglones, y que en el detalle de una factura la columna "Pendiente" mostraba "acreditar N" como si fuera una tarea (decisión 87). El "6 clientes con acopio" del seed contra los 5 de la app no era un error: uno ya había retirado todo; el resumen del seed ahora cuenta solo los que tienen algo pendiente.
 
-- Mostrador: venta de 5 ítems solo con teclado, pregunta de cantidad ambigua (`1.250`), recuperación del carrito al recargar, nota de crédito sobre una factura de acopio.
-- Reportes: nunca se abrieron en un navegador; los CSV no se probaron en Excel.
-- Depósito: el bloqueo del formulario tras un error de red y la pantalla de "ya estaba registrado".
-- Si desapareció el aviso de Next sobre datos sin `Suspense` al navegar entre pantallas.
+También se verificó: aviso de cambios sin guardar y recuperación del carrito al volver a la página; nota de crédito sobre factura de acopio (solo deja acreditar lo no retirado, baja el saldo del acopio, y en una ya retirada no deja acreditar nada); depósito en pantalla de celular, con corte de red simulado (el remito se registra, el formulario queda bloqueado y al reintentar muestra "ya estaba registrado" sin duplicar); reporte de deudores; los CSV (BOM UTF-8, `;`, coma decimal, fechas dd/mm/aaaa).
+
+Detalles corregidos en la misma recorrida (revisados en escritorio y en celular):
+
+- Depósito: el aviso de error de red está en la barra fija de abajo, junto al botón "Entregar", y se ve sin bajar.
+- Factura de acopio: la columna "Entregado" pasó a ser "Retirado" y muestra lo que el cliente ya retiró de esa factura (el mismo cálculo que el diálogo de nota de crédito). Antes mostraba 0.
+- Deudores: en la compu la tabla entra entera sin perder datos: teléfono y último cobro van debajo del cliente, saldo a favor y deuda sin comprobante debajo del saldo (si no son cero), y la factura más vieja debajo de "Facturas impagas". En pantallas angostas y en el celular, una tarjeta por cliente con todos los datos. El corte depende del ancho de la tabla (container queries), no del de la pantalla.
+- Detalle de comprobante: en la compu, la tabla completa como antes; en el celular, una tarjeta por renglón con todos los datos.
+
+**Sin verificar:** abrir los CSV en Excel de verdad.
 
 ## Limitaciones conocidas
 

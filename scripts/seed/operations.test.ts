@@ -67,7 +67,7 @@ describe("operations seed", () => {
     expect(operations.documents["credit_note authorized"]).toBe(7);
     expect(operations.documents["quote draft"]).toBe(2);
     expect(operations.documents["delivery_note voided"]).toBe(1);
-    expect(operations.stockpileCustomers).toBe(6);
+    expect(operations.stockpileCustomers).toBe(5);
     expect(operations.stockpileShortages).toBeGreaterThanOrEqual(1);
     expect(operations.pendingDeliveries).toBeGreaterThanOrEqual(8);
     expect(operations.pendingDeliveries).toBeLessThanOrEqual(12);
