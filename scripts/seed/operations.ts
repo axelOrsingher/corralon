@@ -15,6 +15,7 @@ import {
   customers,
   documentItems,
   documents,
+  pendingStockpile,
   priceHistory,
   stockpileMovements,
   suppliers,
@@ -112,7 +113,10 @@ export interface OperationsSeedSummary {
   articlesWithNegativeStock: number;
   pendingDeliveries: number;
   deliveredNotInvoiced: number;
+  /** Customers that ever had a stockpile (any stockpile movement). */
   stockpileCustomers: number;
+  /** Of those, the ones with something still to withdraw (in the scenario one customer withdrew everything, so 6 vs 5). */
+  stockpileCustomersPending: number;
   stockpileArticlesOwed: number;
   stockpileShortages: number;
   priceChangesInWindow: number;
@@ -1144,6 +1148,10 @@ export async function summarizeOperations(db: Db, today: string): Promise<Operat
   const [stockpileCustomers] = await db
     .select({ count: sql<number>`count(distinct ${stockpileMovements.customerId})::int` })
     .from(stockpileMovements);
+  const [stockpileCustomersPending] = await db
+    .select({ count: sql<number>`count(distinct ${pendingStockpile.customerId})::int` })
+    .from(pendingStockpile)
+    .where(sql`${pendingStockpile.quantity} > 0`);
   const owed = await listPendingByArticle(db);
   const windowStart = addDays(today, -(WINDOW_DAYS - 1));
   const [priceChanges] = await db
@@ -1163,6 +1171,7 @@ export async function summarizeOperations(db: Db, today: string): Promise<Operat
     pendingDeliveries: (await listPendingDeliveries(db)).length,
     deliveredNotInvoiced: (await listDeliveredNotInvoiced(db)).length,
     stockpileCustomers: Number(stockpileCustomers?.count ?? 0),
+    stockpileCustomersPending: Number(stockpileCustomersPending?.count ?? 0),
     stockpileArticlesOwed: owed.filter((row) => toDecimal(row.pending).greaterThan(0)).length,
     stockpileShortages: owed.filter((row) => toDecimal(row.shortage).greaterThan(0)).length,
     priceChangesInWindow: Number(priceChanges?.count ?? 0),

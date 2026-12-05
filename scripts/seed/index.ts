@@ -44,7 +44,10 @@ async function main() {
     row("articles with negative stock", operations.articlesWithNegativeStock);
     row("invoices pending delivery", operations.pendingDeliveries);
     row("delivered, not invoiced", operations.deliveredNotInvoiced);
-    row("stockpile customers", operations.stockpileCustomers);
+    row(
+      "stockpile customers",
+      `${operations.stockpileCustomers} (${operations.stockpileCustomersPending} pending)`,
+    );
     row("stockpile articles owed", operations.stockpileArticlesOwed);
     row("stockpile shortages", operations.stockpileShortages);
     row("price changes in window", operations.priceChangesInWindow);

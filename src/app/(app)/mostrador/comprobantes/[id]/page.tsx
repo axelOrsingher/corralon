@@ -99,15 +99,47 @@ function AttemptRow({ attempt }: { attempt: AuthorizationAttempt }) {
   );
 }
 
+/**
+ * One status column of the lines (Facturado, Entregado, Retirado, Falta entregar, Se puede
+ * acreditar...). The same list feeds the desktop table and the phone cards, so both always show
+ * the same data.
+ */
+type StatusColumn = {
+  key: string;
+  label: string;
+  /** Strong when not zero (what is left to do). */
+  strong?: boolean;
+  /** Shows zero as a number instead of "—" (Facturado / Entregado, as before T21). */
+  plain?: boolean;
+  valueOf: (itemId: number) => { value: string | undefined; note?: string | null };
+};
+
 /** A quantity of the status columns: "—" when zero or unknown, so what is left stands out. */
-function QuantityCell({ value, strong = false }: { value: string | undefined; strong?: boolean }) {
+function StatusQuantity({ column, itemId }: { column: StatusColumn; itemId: number }) {
+  const { value, note } = column.valueOf(itemId);
+  if (column.plain) {
+    return (
+      <>
+        {value === undefined ? "—" : formatQuantity(value)}
+        {note ? <span className="block text-xs text-muted-foreground">{note}</span> : null}
+      </>
+    );
+  }
   const zero = value === undefined || toDecimal(value).isZero();
   return (
-    <td
-      className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${zero ? "text-muted-foreground" : strong ? "font-semibold" : ""}`}
-    >
+    <span className={zero ? "text-muted-foreground" : column.strong ? "font-semibold" : undefined}>
       {zero ? "—" : formatQuantity(value)}
-    </td>
+    </span>
+  );
+}
+
+/** A labelled value of a line card (phones and narrow containers). */
+function LineField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="tabular-nums">{children}</dd>
+    </div>
   );
 }
 
@@ -240,6 +272,84 @@ export default async function CounterDocumentPage({
       !(document.isStockpile && target !== "invoice"),
   );
 
+  const statusColumns: StatusColumn[] = [
+    ...(showInvoiced
+      ? [
+          {
+            key: "invoiced",
+            label: t("documents.conversion.invoiced"),
+            plain: true,
+            valueOf: (itemId: number) => ({ value: status.get(itemId)?.invoiced }),
+          },
+        ]
+      : []),
+    ...(showDelivered
+      ? [
+          {
+            key: "delivered",
+            label: t("documents.conversion.delivered"),
+            plain: true,
+            valueOf: (itemId: number) => {
+              const line = status.get(itemId);
+              const returned = line ? toDecimal(line.returned) : null;
+              return {
+                value: line?.delivered,
+                note: returned?.greaterThan(0)
+                  ? t("documents.conversion.deliveredReturned", { quantity: formatQuantity(returned) })
+                  : null,
+              };
+            },
+          },
+        ]
+      : []),
+    ...(stockpilePreview
+      ? [
+          {
+            key: "withdrawn",
+            label: t("documents.conversion.stockpile.withdrawn"),
+            valueOf: (itemId: number) => ({ value: stockpileLines.get(itemId)?.alreadyWithdrawn }),
+          },
+          {
+            key: "creditableNow",
+            label: t("documents.conversion.stockpile.creditableNow"),
+            strong: true,
+            valueOf: (itemId: number) => ({ value: stockpileLines.get(itemId)?.creditableNow }),
+          },
+          {
+            key: "reserved",
+            label: t("documents.conversion.stockpile.reserved"),
+            valueOf: (itemId: number) => ({ value: stockpileLines.get(itemId)?.reservedByPendingNotes }),
+          },
+        ]
+      : []),
+    ...(showCredited
+      ? [
+          {
+            key: "credited",
+            label: t("documents.conversion.credited"),
+            valueOf: (itemId: number) => ({ value: status.get(itemId)?.credited }),
+          },
+        ]
+      : []),
+    ...leftTargets.map((target) => ({
+      key: `left-${target}`,
+      label: t(`documents.conversion.left.${target}`),
+      strong: true,
+      valueOf: (itemId: number) => ({ value: status.get(itemId)?.remaining[target] }),
+    })),
+  ];
+  const priceLabel = showGross ? t("counter.lines.columns.priceGross") : t("counter.lines.columns.priceNet");
+  const amountLabel = showGross ? t("counter.lines.columns.amountGross") : t("counter.lines.columns.amountNet");
+  const lineViews = document.items.map((item, index) => ({
+    id: item.id,
+    code: item.articleCode,
+    description: item.description,
+    quantity: formatQuantityWithUnit(item.quantity, item.unitCode),
+    price: formatMoney(showGross ? unitPriceWithVat(item.unitPrice, item.vatRate) : item.unitPrice),
+    discount: toDecimal(item.discountPct).isZero() ? "—" : formatPercentage(item.discountPct),
+    amount: formatMoney(grossAmounts ? grossAmounts[index]! : item.subtotal),
+  }));
+
   return (
     <main className="flex w-full max-w-6xl flex-1 flex-col gap-5 p-4 md:p-8">
       <Link href={DOCUMENTS_BASE_PATH} className="text-sm text-muted-foreground underline-offset-4 hover:underline">
@@ -360,87 +470,73 @@ export default async function CounterDocumentPage({
             </p>
           ) : null}
         </div>
-        <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
-          <table className="w-full min-w-[52rem] text-sm">
-            <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
-                <th className="text-left">{t("counter.lines.columns.code")}</th>
-                <th className="text-left">{t("counter.lines.columns.description")}</th>
-                <th className="text-right">{t("counter.lines.columns.quantity")}</th>
-                <th className="text-right">
-                  {showGross ? t("counter.lines.columns.priceGross") : t("counter.lines.columns.priceNet")}
-                </th>
-                <th className="text-right">{t("counter.lines.columns.discount")}</th>
-                <th className="text-right">
-                  {showGross ? t("counter.lines.columns.amountGross") : t("counter.lines.columns.amountNet")}
-                </th>
-                {showInvoiced ? <th className="text-right">{t("documents.conversion.invoiced")}</th> : null}
-                {showDelivered ? <th className="text-right">{t("documents.conversion.delivered")}</th> : null}
-                {stockpilePreview ? (
-                  <>
-                    <th className="text-right">{t("documents.conversion.stockpile.withdrawn")}</th>
-                    <th className="text-right">{t("documents.conversion.stockpile.creditableNow")}</th>
-                    <th className="text-right">{t("documents.conversion.stockpile.reserved")}</th>
-                  </>
-                ) : null}
-                {showCredited ? <th className="text-right">{t("documents.conversion.credited")}</th> : null}
-                {leftTargets.map((target) => (
-                  <th key={target} className="text-right">
-                    {t(`documents.conversion.left.${target}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {document.items.map((item, index) => {
-                const line = status.get(item.id);
-                const stockpileLine = stockpileLines.get(item.id);
-                const returned = line ? toDecimal(line.returned) : null;
-                return (
-                  <tr key={item.id} className="border-t align-top">
-                    <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{item.articleCode}</td>
-                    <td className="max-w-96 px-3 py-2 break-words">{item.description}</td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatQuantityWithUnit(item.quantity, item.unitCode)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatMoney(showGross ? unitPriceWithVat(item.unitPrice, item.vatRate) : item.unitPrice)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {toDecimal(item.discountPct).isZero() ? "—" : formatPercentage(item.discountPct)}
-                    </td>
-                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatMoney(grossAmounts ? grossAmounts[index]! : item.subtotal)}
-                    </td>
-                    {showInvoiced ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.invoiced) : "—"}</td>
-                    ) : null}
-                    {showDelivered ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                        {line ? formatQuantity(line.delivered) : "—"}
-                        {returned?.greaterThan(0) ? (
-                          <span className="block text-xs text-muted-foreground">
-                            {t("documents.conversion.deliveredReturned", { quantity: formatQuantity(returned) })}
-                          </span>
-                        ) : null}
+        {/* Wide container: the table. Narrow (phones, or a squeezed main column): one card per
+            line with the same fields, labelled (T21, container queries so the sidebar counts). */}
+        <div className="@container">
+          <div className="hidden overflow-x-auto rounded-xl ring-1 ring-foreground/10 @3xl:block">
+            <table className="w-full min-w-[52rem] text-sm">
+              <thead className="bg-muted/40 text-xs text-muted-foreground">
+                <tr className="[&>th]:px-3 [&>th]:py-2 [&>th]:font-medium">
+                  <th className="text-left">{t("counter.lines.columns.code")}</th>
+                  <th className="text-left">{t("counter.lines.columns.description")}</th>
+                  <th className="text-right">{t("counter.lines.columns.quantity")}</th>
+                  <th className="text-right">{priceLabel}</th>
+                  <th className="text-right">{t("counter.lines.columns.discount")}</th>
+                  <th className="text-right">{amountLabel}</th>
+                  {statusColumns.map((column) => (
+                    <th key={column.key} className="text-right">
+                      {column.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {lineViews.map((line) => (
+                  <tr key={line.id} className="border-t align-top">
+                    <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{line.code}</td>
+                    <td className="max-w-96 px-3 py-2 break-words">{line.description}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.quantity}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.price}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.discount}</td>
+                    <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line.amount}</td>
+                    {statusColumns.map((column) => (
+                      <td key={column.key} className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        <StatusQuantity column={column} itemId={line.id} />
                       </td>
-                    ) : null}
-                    {stockpilePreview ? (
-                      <>
-                        <QuantityCell value={stockpileLine?.alreadyWithdrawn} />
-                        <QuantityCell value={stockpileLine?.creditableNow} strong />
-                        <QuantityCell value={stockpileLine?.reservedByPendingNotes} />
-                      </>
-                    ) : null}
-                    {showCredited ? <QuantityCell value={line?.credited} /> : null}
-                    {leftTargets.map((target) => (
-                      <QuantityCell key={target} value={line?.remaining[target]} strong />
                     ))}
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <ul className="flex flex-col gap-3 @3xl:hidden">
+            {lineViews.map((line) => (
+              <li key={line.id} className="flex flex-col gap-3 rounded-xl p-4 ring-1 ring-foreground/10">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium break-words">{line.description}</p>
+                    <p className="font-mono text-xs text-muted-foreground">{line.code}</p>
+                  </div>
+                  <span className="text-right font-medium tabular-nums whitespace-nowrap">{line.amount}</span>
+                </div>
+                <dl className="grid grid-cols-3 gap-x-3 gap-y-2 border-t pt-3 text-sm">
+                  <LineField label={t("counter.lines.columns.quantity")}>{line.quantity}</LineField>
+                  <LineField label={priceLabel}>{line.price}</LineField>
+                  <LineField label={t("counter.lines.columns.discount")}>{line.discount}</LineField>
+                </dl>
+                {statusColumns.length > 0 ? (
+                  <dl className="grid grid-cols-3 gap-x-3 gap-y-2 border-t pt-3 text-sm">
+                    {statusColumns.map((column) => (
+                      <LineField key={column.key} label={column.label}>
+                        <StatusQuantity column={column} itemId={line.id} />
+                      </LineField>
+                    ))}
+                  </dl>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         </div>
         <dl className="ml-auto flex w-full max-w-xs flex-col gap-1 text-sm">
           <div className="flex justify-between">

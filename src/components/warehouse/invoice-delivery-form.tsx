@@ -286,13 +286,12 @@ export function InvoiceDeliveryForm({
         />
       </label>
 
-      {error ? (
-        <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm font-medium text-destructive">
-          {error}
-        </p>
-      ) : null}
-
       <div className="sticky bottom-0 -mx-4 flex flex-col gap-1 border-t bg-background/95 px-4 py-3 backdrop-blur">
+        {error ? (
+          <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm font-medium text-destructive">
+            {error}
+          </p>
+        ) : null}
         <p className="text-sm text-muted-foreground">
           {selected === 1 ? t("warehouse.invoice.selectedOne") : t("warehouse.invoice.selected", { count: selected })}
         </p>

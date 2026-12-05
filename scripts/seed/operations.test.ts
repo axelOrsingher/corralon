@@ -67,7 +67,10 @@ describe("operations seed", () => {
     expect(operations.documents["credit_note authorized"]).toBe(7);
     expect(operations.documents["quote draft"]).toBe(2);
     expect(operations.documents["delivery_note voided"]).toBe(1);
+    // Six stockpile customers in the scenario; one already withdrew everything, so five still
+    // have something pending (what the app lists in Acopios).
     expect(operations.stockpileCustomers).toBe(6);
+    expect(operations.stockpileCustomersPending).toBe(5);
     expect(operations.stockpileShortages).toBeGreaterThanOrEqual(1);
     expect(operations.pendingDeliveries).toBeGreaterThanOrEqual(8);
     expect(operations.pendingDeliveries).toBeLessThanOrEqual(12);

@@ -32,7 +32,7 @@ async function TodayStrip() {
         />
         <div className="flex flex-col gap-1 rounded-xl p-4 ring-1 ring-foreground/10">
           <span className="text-sm text-muted-foreground">{t("reports.today.collections")}</span>
-          <span className="text-2xl font-semibold tabular-nums">{formatMoney(snapshot.collectionsTotal)}</span>
+          <span className="text-xl font-semibold tabular-nums 2xl:text-2xl">{formatMoney(snapshot.collectionsTotal)}</span>
           {snapshot.collections.length === 0 ? (
             <span className="text-xs text-muted-foreground">{t("reports.today.noCollections")}</span>
           ) : (
@@ -48,7 +48,7 @@ async function TodayStrip() {
         </div>
         <div className="flex flex-col gap-1 rounded-xl p-4 ring-1 ring-foreground/10">
           <span className="text-sm text-muted-foreground">{t("reports.today.pendingCae")}</span>
-          <span className="text-2xl font-semibold tabular-nums">{snapshot.pendingCae.count}</span>
+          <span className="text-xl font-semibold tabular-nums 2xl:text-2xl">{snapshot.pendingCae.count}</span>
           <span className="text-xs text-muted-foreground">
             {t("reports.today.pendingCaeDetail", { total: formatMoney(snapshot.pendingCae.total) })}
           </span>
@@ -65,7 +65,7 @@ async function TodayStrip() {
         />
         <div className="flex flex-col gap-1 rounded-xl p-4 ring-1 ring-foreground/10">
           <span className="text-sm text-muted-foreground">{t("reports.today.stockpiles")}</span>
-          <span className="text-2xl font-semibold tabular-nums">{formatMoney(snapshot.stockpiles.valuation)}</span>
+          <span className="text-xl font-semibold tabular-nums 2xl:text-2xl">{formatMoney(snapshot.stockpiles.valuation)}</span>
           <span className="text-xs text-muted-foreground">
             {t("reports.today.stockpilesDetail", { count: snapshot.stockpiles.customers })}
           </span>
