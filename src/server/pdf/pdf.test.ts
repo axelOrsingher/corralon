@@ -302,14 +302,22 @@ describe("renderDocumentPdf", () => {
     expect(text).toContain("COD. 06");
     expect(text).toContain("Nº 0003-00000123");
     expect(text).toContain("Martínez, Juan Pablo");
-    expect(text).toContain("$ 225,51");
+    expect(text).toContain("$\u00a0225,51");
     expect(text).toContain("76123456789012");
     expect(text).toContain("08/12/2026");
     expect(text).toContain("Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)");
-    expect(text).toContain("$ 39,14");
+    expect(text).toContain("$\u00a039,14");
     expect(text).toContain("DOCUMENTO NO VÁLIDO COMO FACTURA — DEMO");
     expect(text).toContain("Entregar por la mañana.");
     expect(text).toContain("Página 1 de 1");
+  });
+
+  it("prints the sale condition on an invoice (T21)", async () => {
+    const { text } = await render({ paymentTerm: "account" });
+    expect(text).toContain("Condición de venta");
+    expect(text).toContain("Cuenta corriente");
+    const quote = await render({ type: "quote", letter: "X", status: "issued", cae: null, caeDueDate: null, paymentTerm: null });
+    expect(quote.text).not.toContain("Condición de venta");
   });
 
   it("renders an A invoice with net, VAT per rate and no demo legend in real mode", async () => {
@@ -354,7 +362,7 @@ describe("renderDocumentPdf", () => {
     expect(text).toContain("PRESUPUESTO");
     expect(text).toContain("Precios válidos por 7 días, sujetos a modificación.");
     expect(text).toContain("DOCUMENTO NO VÁLIDO COMO FACTURA");
-    expect(text).toContain("$ 225,51");
+    expect(text).toContain("$\u00a0225,51");
   });
 
   it("spreads 60 items over several pages, with the totals and CAE at the end", async () => {

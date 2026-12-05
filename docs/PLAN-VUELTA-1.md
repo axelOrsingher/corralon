@@ -2,7 +2,7 @@
 
 Objetivo: demo navegable y funcional del MVP ("Resumen del MVP" en `FEATURES.md`) con datos mock de un corralón de Tandil e importación de datos reales por Excel/CSV.
 
-**Estado: aprobado por Axel el 2026-11-28. En ejecución.** Las tareas terminadas y commiteadas se marcan con ✅ en su número; quien retome la orquestación sigue desde la primera sin marcar.
+**Estado: aprobado por Axel el 2026-11-28. Completo: las 21 tareas están cerradas.** Las tareas terminadas y commiteadas se marcan con ✅ en su número; quien retome la orquestación sigue desde la primera sin marcar.
 
 Letra a monotributistas: configurable por empresa (`DECISIONES.md` 19). T03 recibe la configuración en la función de letra; T06 suma una pantalla mínima de configuración de empresa en admin para cambiarla.
 
@@ -73,7 +73,7 @@ scripts/seed/                 mock data
 
 | # | Tarea | Terminado cuando |
 |---|---|---|
-| T21 | **Recorrida completa y docs.** Probar en la app el guion de la demo (login por rol, importar lista de proveedor, presupuesto → factura → remito → nota de crédito, cobro, acopio con entrega parcial, reportes). README con cómo levantar todo y cargar la mock data en un comando. `FEATURES.md` con ✅, `CLAUDE.md` y `ROADMAP.md` al día. | El guion pasa de punta a punta desde un clon limpio siguiendo solo el README. |
+| T21 ✅ | **Recorrida completa y docs.** Probar en la app el guion de la demo (login por rol, importar lista de proveedor, presupuesto → factura → remito → nota de crédito, cobro, acopio con entrega parcial, reportes). README con cómo levantar todo y cargar la mock data en un comando. `FEATURES.md` con ✅, `CLAUDE.md` y `ROADMAP.md` al día. | El guion pasa de punta a punta desde un clon limpio siguiendo solo el README. |
 
 Al final: resumen corto de qué quedó, qué falta y qué hay que confirmar con el cliente.
 

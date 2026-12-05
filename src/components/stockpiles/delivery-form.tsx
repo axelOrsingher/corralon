@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatQuantity, toDecimal, tryParseLocalizedDecimal } from "@/domain/money";
-import { t, type TranslationKey } from "@/i18n/es";
+import { t } from "@/i18n/es";
+import { unitName } from "@/lib/units";
 import type { StockpileDeliveryFormInput, StockpileDeliveryResult } from "@/server/stockpile-delivery";
 
 /** One article the customer can withdraw (no prices: the warehouse uses this form too, T18). */
@@ -45,15 +46,6 @@ function newRequestId(): string {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return `delivery-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
-}
-
-function unitText(code: string): string {
-  const key = `pdf.units.${code}` as TranslationKey;
-  try {
-    return t(key);
-  } catch {
-    return code;
-  }
 }
 
 /**
@@ -127,6 +119,21 @@ export function StockpileDeliveryForm({
     });
   }
 
+  // Nothing left to withdraw. Rendered here (not by the page) so the link to the delivery note
+  // just issued survives the refresh that follows withdrawing everything (T21, bug 1).
+  if (articles.length === 0) {
+    return (
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-muted-foreground">{t("stockpiles.detail.nothing")}</p>
+        {issued ? (
+          <a href={issued.pdfPath} target="_blank" rel="noopener" className="text-sm font-medium underline underline-offset-4">
+            {t("stockpiles.deliver.pdf")} · {issued.number}
+          </a>
+        ) : null}
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
       <p className="text-sm text-muted-foreground">{t("stockpiles.deliver.hint")}</p>
@@ -158,7 +165,7 @@ export function StockpileDeliveryForm({
                 <span className="text-sm text-muted-foreground">
                   {t("stockpiles.deliver.available", {
                     quantity: formatQuantity(article.available),
-                    unit: unitText(article.unitCode),
+                    unit: unitName(article.unitCode, article.available),
                   })}
                 </span>
               </label>

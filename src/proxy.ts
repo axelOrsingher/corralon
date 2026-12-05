@@ -22,7 +22,11 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next internals. Deliberately not "anything with an extension": a future
-  // /mostrador/.../factura.pdf must stay protected. Add public assets here by name.
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$).*)"],
+  // Everything except Next internals and the public files of the installable app (the web app
+  // manifest and its icons in public/icons, DECISIONES 90): the browser fetches them without
+  // the session cookie. Deliberately not "anything with an extension": a future
+  // /mostrador/.../factura.pdf must stay protected. Add public assets here BY NAME (proxy.test.ts).
+  matcher: [
+    "/((?!_next/static|_next/image|favicon\\.ico$|manifest\\.webmanifest$|icons/icon-[a-z0-9-]+\\.png$).*)",
+  ],
 };

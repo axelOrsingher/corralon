@@ -153,17 +153,34 @@ function FileStep({
       {isOpening ? <p className="text-sm text-muted-foreground">{t("importer.kinds.openingNote")}</p> : null}
 
       <FormField htmlFor="import-file" label={t("importer.file.label", { maxMb: MAX_FILE_MB })}>
-        <Input
-          id="import-file"
-          type="file"
-          accept=".xlsx,.csv,.txt,.tsv"
-          disabled={pending}
-          onChange={(event) => {
-            const chosen = event.target.files?.[0];
-            if (chosen) onFile(chosen);
-          }}
-          className="h-auto max-w-xl py-1.5"
-        />
+        {/* The native file input speaks the browser's language ("Choose file"): it stays for the
+            keyboard and screen readers but is drawn as a Spanish button (T21). */}
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            id="import-file"
+            type="file"
+            accept=".xlsx,.csv,.txt,.tsv"
+            disabled={pending}
+            onChange={(event) => {
+              const chosen = event.target.files?.[0];
+              if (chosen) onFile(chosen);
+            }}
+            className="peer sr-only"
+          />
+          <label
+            htmlFor="import-file"
+            aria-hidden="true"
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "cursor-pointer peer-focus-visible:ring-3 peer-focus-visible:ring-ring/50 peer-disabled:pointer-events-none peer-disabled:opacity-50",
+            )}
+          >
+            {t("common.chooseFile")}
+          </label>
+          <span className="text-sm text-muted-foreground break-all">
+            {inspection?.fileName ?? t("common.noFileChosen")}
+          </span>
+        </div>
       </FormField>
 
       {pending ? <p className="text-sm text-muted-foreground">{t("importer.file.reading")}</p> : null}

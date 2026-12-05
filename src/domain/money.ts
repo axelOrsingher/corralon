@@ -98,10 +98,18 @@ function formatFixed(fixed: string): string {
   return `${negative ? "-" : ""}${decimalPart ? `${grouped},${decimalPart}` : grouped}`;
 }
 
-/** Formats an amount for es-AR: `$ 1.234,56`, negatives as `-$ 1.234,56`. */
+/**
+ * The space between "$" and the amount: a NON-BREAKING space, so an amount never wraps with
+ * the "$" alone at the end of a line (T21). Looks like a normal space everywhere.
+ */
+export const MONEY_SPACE = " ";
+
+/** Formats an amount for es-AR: `$ 1.234,56`, negatives as `-$ 1.234,56` (non-breaking space). */
 export function formatMoney(value: DecimalInput): string {
   const formatted = formatFixed(toMoneyString(value));
-  return formatted.startsWith("-") ? `-$ ${formatted.slice(1)}` : `$ ${formatted}`;
+  return formatted.startsWith("-")
+    ? `-$${MONEY_SPACE}${formatted.slice(1)}`
+    : `$${MONEY_SPACE}${formatted}`;
 }
 
 /**

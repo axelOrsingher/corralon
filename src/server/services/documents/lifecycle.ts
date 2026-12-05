@@ -398,16 +398,26 @@ export async function markVoided(
   return { ...current, status: "voided" as const };
 }
 
+/** Longest void reason a quote accepts (same as delivery notes and stockpile deliveries). */
+const QUOTE_VOID_REASON_MAX_LENGTH = 1000;
+
 /**
  * Voids a quote (draft or issued). It stays in the database with status `voided`; nothing is
- * deleted. An authorized invoice is reverted with a credit note
+ * deleted. The reason is required (`void_reason_required`, every void asks for one: T21) and
+ * goes to the `void` audit row. An authorized invoice is reverted with a credit note
  * (`authorized_document_requires_credit_note`); any other type is voided by its own service.
  */
 export async function voidDocument(
   db: Db,
   documentId: number,
   actor: Actor,
+  reason: string,
 ): Promise<{ id: number }> {
+  const text = reason.trim();
+  if (text === "") throw new DomainError("void_reason_required");
+  if (text.length > QUOTE_VOID_REASON_MAX_LENGTH) {
+    throw new DomainError("document_notes_too_long", { max: QUOTE_VOID_REASON_MAX_LENGTH });
+  }
   return db.transaction(async (tx) => {
     const { document: current } = await lockChain(tx, documentId);
     // The state machine first, so an authorized invoice gets its specific error.
@@ -417,7 +427,7 @@ export async function voidDocument(
         `Voiding a ${current.type} must reverse its movements: use the ${current.type} service`,
       );
     }
-    await markVoided(tx, current.id, actor);
+    await markVoided(tx, current.id, actor, { extraAudit: { reason: text } });
     return { id: current.id };
   });
 }

@@ -3,13 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { DocumentStatusBadge } from "@/components/documents/status-badge";
-import { unitText } from "@/components/documents/units";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { formatIsoDate } from "@/domain/dates";
 import { documentPdfPath } from "@/domain/document-pdf";
 import { formatQuantity } from "@/domain/money";
 import { t } from "@/i18n/es";
+import { unitName } from "@/lib/units";
 import { parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -89,7 +89,7 @@ export default async function WarehouseDeliveryNotePage({ params }: PageProps<"/
               </div>
               <p className="shrink-0 text-right text-lg font-semibold tabular-nums">
                 {formatQuantity(item.quantity)}{" "}
-                <span className="text-sm font-normal text-muted-foreground">{unitText(item.unitCode)}</span>
+                <span className="text-sm font-normal text-muted-foreground">{unitName(item.unitCode, item.quantity)}</span>
               </p>
             </li>
           ))}

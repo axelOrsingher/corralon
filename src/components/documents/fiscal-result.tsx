@@ -63,6 +63,8 @@ export interface SaleResultExtras {
   warnings: string[];
   /** If the invoice is (or ends up) rejected: the delivery note that already took the goods. */
   goodsLeftLabel: string | null;
+  /** What the sale created besides the invoice (receipt, delivery notes), as links (T21). */
+  createdLinks?: { label: string; href: string }[];
 }
 
 function ActionButton({
@@ -224,6 +226,16 @@ export function FiscalResult({
             </ul>
           ) : null}
         </div>
+      ) : null}
+      {sale?.createdLinks && sale.createdLinks.length > 0 && !rejected ? (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+          <span className="text-muted-foreground">{t("counter.result.createdTitle")}</span>
+          {sale.createdLinks.map((link) => (
+            <Link key={link.href} href={link.href} className="font-medium underline underline-offset-4">
+              {link.label}
+            </Link>
+          ))}
+        </p>
       ) : null}
       {sale && sale.notices.length > 0 ? (
         <ul className="list-disc pl-5 text-sm font-medium text-amber-950">

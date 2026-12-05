@@ -15,6 +15,8 @@ import {
   eachDay,
   escapeCsvCell,
   percentChange,
+  positiveShare,
+  positiveShareBase,
   presetPeriod,
   previousPeriod,
   resolvePeriod,
@@ -81,6 +83,16 @@ describe("ratios", () => {
     expect(percentChange("0", "100")).toBe("-100.00");
     expect(percentChange("-50", "-100")).toBe("50.00");
     expect(percentChange("10", "0")).toBeNull();
+    // A previous period with almost no data is not comparable (T21): no "+3.939 %".
+    expect(percentChange("3940", "100")).toBeNull();
+    expect(percentChange("2000", "100")).toBe("1900.00");
+    expect(percentChange("-3940", "100")).toBeNull();
+    // Shares over the positive rows; a negative row has none.
+    const base = positiveShareBase(["900", "200", "-100"]);
+    expect(base).toBe("1100.00");
+    expect(["900", "200", "-100"].map((value) => positiveShare(value, base))).toEqual(["81.82", "18.18", null]);
+    expect(positiveShareBase(["-5", "0"])).toBe("0.00");
+    expect(["-5", "0"].map((value) => positiveShare(value, "0"))).toEqual([null, null]);
     expect(shareOf("1", "3")).toBe("33.33");
     expect(shareOf("1", "0")).toBeNull();
     expect(averageOf("7199.99", 6)).toBe("1200.00");

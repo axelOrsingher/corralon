@@ -251,7 +251,7 @@ describe("receipts and balances", () => {
       createReceipt(db, { customerId: customer, payments: [{ method: "cash", amount: "50" }], applications: [{ documentId: inv.id, amount: "21.01" }] }, actor),
     );
     expect(error.code).toBe("application_exceeds_open_amount");
-    expect(error.params).toMatchObject({ open: "$ 21,00" });
+    expect(error.params).toMatchObject({ open: "$\u00a021,00" });
     await createReceipt(
       db,
       { customerId: customer, payments: [{ method: "cash", amount: "21" }], applications: [{ documentId: inv.id, amount: "21" }] },

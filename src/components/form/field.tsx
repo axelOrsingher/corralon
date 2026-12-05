@@ -1,6 +1,7 @@
 import type * as React from "react";
 
 import { Label } from "@/components/ui/label";
+import { t } from "@/i18n/es";
 import { cn } from "@/lib/utils";
 
 /** Label + control + optional hint, stacked. The control is passed as children. */
@@ -40,4 +41,12 @@ export function NativeSelect({ className, ...props }: React.ComponentProps<"sele
       {...props}
     />
   );
+}
+
+/**
+ * " (dd/mm/aaaa)" after the label of a native date input: the browser draws the input in ITS
+ * language and format (mm/dd/yyyy on an English Chrome), so the expected format is said (T21).
+ */
+export function DateHint() {
+  return <span className="text-xs font-normal text-muted-foreground"> ({t("common.dateHint")})</span>;
 }

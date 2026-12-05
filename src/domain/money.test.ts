@@ -101,18 +101,18 @@ describe("rounding", () => {
 });
 
 describe("formatting (es-AR)", () => {
-  it("formats money as $ 1.234,56", () => {
-    expect(formatMoney("1234.56")).toBe("$ 1.234,56");
-    expect(formatMoney("0")).toBe("$ 0,00");
-    expect(formatMoney("5")).toBe("$ 5,00");
-    expect(formatMoney("999.995")).toBe("$ 1.000,00");
-    expect(formatMoney("1234567.891")).toBe("$ 1.234.567,89");
-    expect(formatMoney(new Decimal("100000"))).toBe("$ 100.000,00");
+  it("formats money as $\u00a01.234,56", () => {
+    expect(formatMoney("1234.56")).toBe("$\u00a01.234,56");
+    expect(formatMoney("0")).toBe("$\u00a00,00");
+    expect(formatMoney("5")).toBe("$\u00a05,00");
+    expect(formatMoney("999.995")).toBe("$\u00a01.000,00");
+    expect(formatMoney("1234567.891")).toBe("$\u00a01.234.567,89");
+    expect(formatMoney(new Decimal("100000"))).toBe("$\u00a0100.000,00");
   });
 
   it("formats negative money with the sign before the symbol", () => {
-    expect(formatMoney("-1234.5")).toBe("-$ 1.234,50");
-    expect(formatMoney("-0.001")).toBe("$ 0,00");
+    expect(formatMoney("-1234.5")).toBe("-$\u00a01.234,50");
+    expect(formatMoney("-0.001")).toBe("$\u00a00,00");
   });
 
   it("formats quantities with up to 3 decimals and no trailing zeros", () => {

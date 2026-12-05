@@ -96,7 +96,7 @@ export default async function AdminArticlesPage({ searchParams }: PageProps<"/ad
         </div>
       </header>
 
-      <Form action={BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
+      <Form key={JSON.stringify([filters.query, filters.categoryId, filters.supplierId])} action={BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
         <Input
           name="q"
           type="search"

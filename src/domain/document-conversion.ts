@@ -119,6 +119,11 @@ export interface ConvertedTotals {
    * ancestors they count as already on their way out.
    */
   stockpiled: Decimal;
+  /**
+   * Part of `credited` still `pending_cae`: ARCA may reject it, so it does not reopen invoicing
+   * yet (`ownCapacity(_, "invoice")` adds it back to `invoiced`).
+   */
+  pendingCredited: Decimal;
 }
 
 /** Statuses in which an item of each type counts. Drafts and voided documents never count. */
@@ -154,22 +159,32 @@ export interface ConversionChainOptions {
 }
 
 /**
- * The rule, defined once (DECISIONES 49). Every item of every document of a chain is a node
+ * The rule, defined once (DECISIONES 49 and 87). Every item of every document of a chain is a node
  * and its subtree is the node itself plus every item that descends from it through
  * `origin_item_id`.
  *
  * - `invoiced(X)`, `credited(X)`, `returned(X)`, `delivered(X)`: see `ConvertedTotals`, summed over
  *   the subtree of X.
  * - Own capacity of X for a target:
- *   - invoice: `X.qty - invoiced(X)`. An invoice item counts itself, so its capacity is what
- *     was credited: an invoice is never invoiced again.
+ *   - invoice (DECISIONES 87):
+ *     - invoice item (pending_cae | authorized): `delivered(X) - invoiced(X)`, i.e. what of
+ *       its subtree is still with the customer (deliveries - returned) minus what is billed in
+ *       it (X itself minus its credit notes, plus the invoices made from its delivery notes
+ *       minus theirs). It only limits the delivery notes below X: a live, uncredited invoice
+ *       leaves 0; a credit note WITHOUT return on goods already delivered reopens them; a
+ *       credit note that cancels the undelivered part, or returns goods, reopens nothing.
+ *     - any other item (quote, delivery note, rejected invoice): `X.qty - invoiced(X) -
+ *       returned(X)`: goods that came back close that part of the sale at every level.
+ *     - In both, a credit note still `pending_cae` is not subtracted from `invoiced(X)` yet
+ *       (`pendingCredited`): ARCA may reject it, and then the re-invoice would bill twice.
  *   - delivery_note, with `deliveries(X)` the GROSS issued delivery notes of the subtree:
- *     - invoice item: `X.qty - credited(X) - max(0, deliveries(X) - returned(X))`: what is
- *       still sold minus what is still out from it (equals
- *       `X.qty - deliveries(X) - (credited(X) - returned(X))` while the returns are within its
- *       own deliveries; a fully credited invoice has nothing left to deliver, and goods returned
- *       that left through an ancestor never raise it above `X.qty - credited(X)`); a stockpile
- *       invoice item has 0 (T17).
+ *     - invoice item: `invoiced(X) - max(0, deliveries(X) - returned(X))`: what is still sold
+ *       (`X.qty - credited(X)` plus the re-invoices below it; a rejected invoice uses
+ *       `X.qty - credited(X)`) minus what is still out from it (with no re-invoice below and
+ *       the returns within its own deliveries this is
+ *       `X.qty - deliveries(X) - (credited(X) - returned(X))`; a fully credited invoice has
+ *       nothing left to deliver, and goods returned that left through an ancestor never raise
+ *       it above what is still sold); a stockpile invoice item has 0 (T17).
  *     - any other item: `X.qty - deliveries(X) - stockpiled(X)` (T17: what was invoiced as
  *       stockpile leaves through the stockpile pool). Returns are ignored, so goods that came
  *       back never reopen capacity on a quote or delivery note: delivering again after a return
@@ -201,6 +216,11 @@ export class ConversionChain {
     return this.byId.has(itemId);
   }
 
+  /** Every item of the chain (all roots), in no particular order. */
+  items(): ChainItem[] {
+    return [...this.byId.values()];
+  }
+
   item(itemId: number): ChainItem {
     const item = this.byId.get(itemId);
     if (item === undefined) throw new Error(`Item ${itemId} is not part of the chain`);
@@ -229,6 +249,7 @@ export class ConversionChain {
     let returned = ZERO;
     let deliveries = ZERO;
     let stockpiled = ZERO;
+    let pendingCredited = ZERO;
     const seen = new Set<number>();
     const stack = [this.item(itemId)];
     while (stack.length > 0) {
@@ -245,6 +266,7 @@ export class ConversionChain {
           break;
         case "credit_note":
           credited = credited.plus(quantity);
+          if (node.documentStatus === "pending_cae") pendingCredited = pendingCredited.plus(quantity);
           if (node.returnsGoods) returned = returned.plus(quantity);
           if (node.isStockpile) stockpiled = stockpiled.minus(quantity);
           break;
@@ -260,6 +282,7 @@ export class ConversionChain {
       delivered: deliveries.minus(returned),
       deliveries,
       stockpiled,
+      pendingCredited,
     };
     this.cache.set(itemId, totals);
     return totals;
@@ -270,22 +293,39 @@ export class ConversionChain {
     const node = this.item(itemId);
     const quantity = toDecimal(node.quantity);
     const totals = this.totals(itemId);
+    // Invoiced for re-invoicing purposes: credit notes count only once authorized.
+    const billed = totals.invoiced.plus(totals.pendingCredited);
     switch (target) {
       case "invoice":
-        return quantity.minus(totals.invoiced);
+        // An invoice (pending_cae | authorized) limits what hangs below it (its delivery notes)
+        // to the goods that are still with the customer and not billed: delivered net of
+        // returns minus invoiced net (itself minus its credit notes, plus the re-invoices made
+        // from its delivery notes minus their own credit notes). A live, uncredited invoice
+        // leaves 0; a credit note WITHOUT return on delivered goods reopens them (DECISIONES 87).
+        // A credit note still `pending_cae` reopens nothing yet: ARCA may reject it.
+        if (counts(node) === "invoice") return totals.delivered.minus(billed);
+        // Anything else (quote, delivery note, rejected invoice): what was not invoiced yet,
+        // minus what came back with a credit note. Returned goods close that part of the sale
+        // at every level: billing them again needs a new sale (DECISIONES 49 / 64 / 87).
+        return quantity.minus(billed).minus(totals.returned);
       case "delivery_note":
         // A stockpile invoice is never delivered through its chain (T17).
         if (node.documentType === "invoice" && node.isStockpile) return ZERO;
-        // Invoice: what is still sold (qty - credited) minus what is still out from it
-        // (deliveries - returned, never below zero). While the returns are within its own
-        // deliveries this is `qty - deliveries - (credited - returned)`; goods returned that
-        // left through an ancestor (delivery note -> invoice -> credit note) can never raise it
-        // above `qty - credited` (nor above `qty - deliveries`).
+        // Invoice: what is still sold minus what is still out from it (deliveries - returned,
+        // never below zero). "Still sold" is `invoiced(X)`: `qty - credited` plus the
+        // re-invoices made from its delivery notes (DECISIONES 87), so voiding a delivery note
+        // that was invoiced again never strands that invoice. While the returns are within its
+        // own deliveries and nothing was re-invoiced this is
+        // `qty - deliveries - (credited - returned)`; goods returned that left through an
+        // ancestor (delivery note -> invoice -> credit note) can never raise it above
+        // `qty - credited` (nor above `qty - deliveries`).
         // Anything else (quote, delivery note): GROSS deliveries, returns ignored, so goods that
         // come back never reopen capacity on an ancestor (DECISIONES 49 and 64).
         if (node.documentType === "invoice") {
           const out = totals.deliveries.minus(totals.returned);
-          return quantity.minus(totals.credited).minus(out.isNegative() ? ZERO : out);
+          // A rejected / draft invoice does not count itself: keep `qty - credited` for it.
+          const sold = counts(node) === "invoice" ? totals.invoiced : quantity.minus(totals.credited);
+          return sold.minus(out.isNegative() ? ZERO : out);
         }
         return quantity.minus(totals.deliveries).minus(totals.stockpiled);
       case "credit_note":
@@ -311,6 +351,34 @@ export class ConversionChain {
     return most.greaterThan(quantity) ? quantity : most;
   }
 
+  /**
+   * What of item `itemId` is billed, for display, never negative and never above its quantity.
+   * A delivery note made from an invoice (pending_cae | authorized) is billed by it: its
+   * quantity minus what came back below it minus what is still open to invoice through it and
+   * through the invoices above it (the minimum of their own capacities), so it shows its whole
+   * quantity under a live, uncredited invoice and `invoiced + remaining.invoice` adds up to its
+   * quantity when the invoice above was credited without return. Anything else shows
+   * `totals(itemId).invoiced` (invoices minus credit notes of its subtree).
+   */
+  invoicedOf(itemId: number): Decimal {
+    const item = this.item(itemId);
+    const quantity = toDecimal(item.quantity);
+    const invoicesAbove = this.ancestors(itemId).filter(
+      (node) => node.id !== itemId && counts(node) === "invoice",
+    );
+    let billed: Decimal;
+    if (item.documentType === "delivery_note" && invoicesAbove.length > 0) {
+      const open = minOf(
+        [item, ...invoicesAbove].map((node) => this.ownCapacity(node.id, "invoice") ?? ZERO),
+      )!;
+      billed = quantity.minus(this.totals(itemId).returned).minus(open.isNegative() ? ZERO : open);
+    } else {
+      billed = this.totals(itemId).invoiced;
+    }
+    if (billed.isNegative()) return ZERO;
+    return billed.greaterThan(quantity) ? quantity : billed;
+  }
+
   /** What is still left to put in a new document of type `target` from item `itemId`. */
   remaining(itemId: number, target: ConversionTarget): Decimal {
     const origin = this.item(itemId);
@@ -326,6 +394,44 @@ export class ConversionChain {
     const left = minOf(capacities) ?? toDecimal(origin.quantity);
     return left.isNegative() ? ZERO : left;
   }
+}
+
+/**
+ * What of each delivery-note line of ONE chain is still to invoice, shared out so that the
+ * amounts add up to what can really be invoiced: lines in `lineIds` order (the caller puts the
+ * newest first), each gets `remaining(line, "invoice")` of the chain as it would be after
+ * invoicing what the lines before it got. So the first line with something left gets exactly
+ * its `remaining`, and every line gets at most its `remaining` (less when an ancestor they share,
+ * e.g. the quote, cannot bill all of them). Lines with nothing left are not in the result.
+ * This is the one rule behind `listDeliveredNotInvoiced` (same `ConversionChain` as
+ * `getConversionStatus` and the conversion checks).
+ */
+export function allocateInvoiceable(
+  items: readonly ChainItem[],
+  lineIds: readonly number[],
+): Map<number, Decimal> {
+  const result = new Map<number, Decimal>();
+  const simulated: ChainItem[] = [...items];
+  let chain = new ConversionChain(simulated);
+  for (const lineId of lineIds) {
+    if (!chain.has(lineId)) continue;
+    const left = chain.remaining(lineId, "invoice");
+    if (!left.greaterThan(0)) continue;
+    result.set(lineId, left);
+    // As if that much had been invoiced from the line (ids below 0 never clash with real ones).
+    const id = -(result.size);
+    simulated.push({
+      id,
+      originItemId: lineId,
+      documentId: id,
+      documentType: "invoice",
+      documentStatus: "authorized",
+      quantity: left.toFixed(3),
+      returnsGoods: false,
+    });
+    chain = new ConversionChain(simulated);
+  }
+  return result;
 }
 
 /** `0001-00000023`: point of sale (4 digits) and number (8 digits), as on ARCA documents. */

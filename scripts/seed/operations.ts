@@ -615,7 +615,7 @@ class OperationsSeeder {
         });
       } else if (roll < 0.72) {
         this.scheduleLater(this.later(date, this.rng.int(2, 5)), "void quote", async () => {
-          await voidDocument(this.db, created.id, this.actors.counter);
+          await voidDocument(this.db, created.id, this.actors.counter, "El cliente compró en otro lado");
         });
       }
       // Otherwise the quote is never converted.

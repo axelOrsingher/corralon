@@ -36,8 +36,9 @@ export {
   voidDocument,
 } from "./lifecycle";
 export type { CreateQuoteInput, CreatedDocument, UpdateDraftInput } from "./lifecycle";
-export { DOCUMENTS_PAGE_SIZE, getDocument, listDocuments } from "./queries";
+export { DOCUMENTS_PAGE_SIZE, getDocument, getVoidInfo, listDocuments } from "./queries";
 export type {
+  VoidInfo,
   DocumentDetail,
   DocumentItemDetail,
   DocumentListFilters,

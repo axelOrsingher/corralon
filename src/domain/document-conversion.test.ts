@@ -4,11 +4,13 @@ import {
   type ChainItem,
   ConversionChain,
   type ConversionTarget,
+  allocateInvoiceable,
   assertConversion,
   canConvert,
   formatDocumentNumber,
   isConversionAllowed,
 } from "./document-conversion";
+import { chainViolations, returnsAttributable } from "./document-conversion.testing";
 import { DomainError } from "./errors";
 import type { DocumentStatus, DocumentType } from "./types";
 
@@ -269,11 +271,173 @@ describe("ConversionChain: returned goods never reopen capacity beyond what was 
     ]);
     expect(left(c, 1, "delivery_note")).toBe("0.000");
     expect(left(c, 2, "delivery_note")).toBe("0.000");
-    // It can be invoiced again from the quote, but that invoice has nothing to deliver.
-    expect(left(c, 1, "invoice")).toBe("10.000");
+    // Nor invoiced again from it: an invoice with nothing to deliver is never authorized
+    // (returned goods close that part of the sale, DECISIONES 87).
+    expect(left(c, 1, "invoice")).toBe("0.000");
   });
 
-  it("property: random chains never deliver more than the root quantity", () => {
+  it("quote -> invoice -> partial delivery -> credit note with return: the delivery note is never invoiced", () => {
+    const c = chain([
+      { id: 1, type: "quote", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "10" },
+      { id: 3, origin: 2, type: "delivery_note", status: "issued", qty: "4" },
+      { id: 4, origin: 2, type: "credit_note", status: "authorized", qty: "2", returnsGoods: true },
+    ]);
+    expect(left(c, 3, "invoice")).toBe("0.000");
+    expect(c.invoicedOf(3).toFixed(3)).toBe("4.000");
+    // The returned goods close that part of the sale on the quote too (DECISIONES 87).
+    expect(left(c, 1, "invoice")).toBe("0.000");
+  });
+
+  it("quote -> invoice -> delivery -> total credit note WITHOUT return: the delivery note is invoiced again", () => {
+    const c = chain([
+      { id: 1, type: "quote", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "invoice", status: "pending_cae", qty: "10" },
+      { id: 3, origin: 2, type: "delivery_note", status: "issued", qty: "10" },
+      { id: 4, origin: 2, type: "credit_note", status: "authorized", qty: "10" },
+    ]);
+    expect(left(c, 3, "invoice")).toBe("10.000");
+    expect(c.invoicedOf(3).toFixed(3)).toBe("0.000");
+  });
+
+  it("a delivery note under a REJECTED invoice can be invoiced (DECISIONES 84)", () => {
+    const c = chain([
+      { id: 1, type: "invoice", status: "voided", qty: "5" },
+      { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "5" },
+    ]);
+    expect(left(c, 2, "invoice")).toBe("5.000");
+    expect(c.invoicedOf(2).toFixed(3)).toBe("0.000");
+  });
+
+  it("delivery note -> invoice -> credit note with return: the returned goods are not invoiced again", () => {
+    const c = chain([
+      { id: 1, type: "delivery_note", status: "issued", qty: "5" },
+      { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "5" },
+      { id: 3, origin: 2, type: "credit_note", status: "authorized", qty: "2", returnsGoods: true },
+    ]);
+    expect(left(c, 1, "invoice")).toBe("0.000");
+    expect(c.invoicedOf(1).toFixed(3)).toBe("3.000");
+  });
+
+  it("delivery note -> invoice -> credit note without return: what was credited is invoiced again", () => {
+    const c = chain([
+      { id: 1, type: "delivery_note", status: "issued", qty: "5" },
+      { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "5" },
+      { id: 3, origin: 2, type: "credit_note", status: "authorized", qty: "2" },
+    ]);
+    expect(left(c, 1, "invoice")).toBe("2.000");
+  });
+
+  it("quote -> delivery note -> invoice -> credit note with return: only the undelivered part of the quote is invoiced", () => {
+    const c = chain([
+      { id: 1, type: "quote", status: "issued", qty: "10" },
+      { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "5" },
+      { id: 3, origin: 2, type: "invoice", status: "authorized", qty: "5" },
+      { id: 4, origin: 3, type: "credit_note", status: "authorized", qty: "2", returnsGoods: true },
+    ]);
+    expect(left(c, 2, "invoice")).toBe("0.000");
+    // 10 - 3 invoiced - 2 returned: the 5 never delivered, not the returned 2.
+    expect(left(c, 1, "invoice")).toBe("5.000");
+  });
+
+  describe("re-invoicing what hangs below an invoice (DECISIONES 87)", () => {
+    it("invoice 10 -> delivery 10 -> credit note 4 WITH return: nothing to invoice", () => {
+      const c = chain([
+        { id: 1, type: "invoice", status: "authorized", qty: "10" },
+        { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "10" },
+        { id: 3, origin: 1, type: "credit_note", status: "authorized", qty: "4", returnsGoods: true },
+      ]);
+      expect(left(c, 2, "invoice")).toBe("0.000");
+      expect(c.invoicedOf(2).toFixed(3)).toBe("10.000");
+    });
+
+    it("invoice 10 -> delivery 10 -> total credit note WITHOUT return: 10, and 0 once invoiced again", () => {
+      const nodes = [
+        { id: 1, type: "invoice", status: "authorized", qty: "10" },
+        { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "10" },
+        { id: 3, origin: 1, type: "credit_note", status: "authorized", qty: "10" },
+      ] as const;
+      const c = chain(nodes);
+      expect(left(c, 2, "invoice")).toBe("10.000");
+      expect(c.invoicedOf(2).toFixed(3)).toBe("0.000");
+      const after = chain([...nodes, { id: 4, origin: 2, type: "invoice", status: "authorized", qty: "10" }]);
+      expect(left(after, 2, "invoice")).toBe("0.000");
+      expect(after.invoicedOf(2).toFixed(3)).toBe("10.000");
+      // The re-invoice has nothing to deliver (its goods already left), the first one neither.
+      expect(left(after, 4, "delivery_note")).toBe("0.000");
+      expect(left(after, 1, "delivery_note")).toBe("0.000");
+    });
+
+    it("invoice 10 -> delivery 6 -> credit note 4 without return cancels the undelivered part: 0", () => {
+      const c = chain([
+        { id: 1, type: "invoice", status: "authorized", qty: "10" },
+        { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "6" },
+        { id: 3, origin: 1, type: "credit_note", status: "authorized", qty: "4" },
+      ]);
+      expect(left(c, 2, "invoice")).toBe("0.000");
+      expect(left(c, 1, "delivery_note")).toBe("0.000");
+      expect(c.invoicedOf(2).toFixed(3)).toBe("6.000");
+    });
+
+    it("quote -> invoice -> delivery -> credit note 4 without return: 4 across the whole chain, not 8", () => {
+      const nodes = [
+        { id: 1, type: "quote", status: "issued", qty: "10" },
+        { id: 2, origin: 1, type: "invoice", status: "authorized", qty: "10" },
+        { id: 3, origin: 2, type: "delivery_note", status: "issued", qty: "10" },
+        { id: 4, origin: 2, type: "credit_note", status: "authorized", qty: "4" },
+      ] as const;
+      const c = chain(nodes);
+      expect(left(c, 3, "invoice")).toBe("4.000");
+      expect(left(c, 1, "invoice")).toBe("4.000");
+      expect(c.invoicedOf(3).toFixed(3)).toBe("6.000");
+      // Invoiced from the delivery note: the quote has nothing left.
+      const fromNote = chain([...nodes, { id: 5, origin: 3, type: "invoice", status: "authorized", qty: "4" }]);
+      expect(left(fromNote, 1, "invoice")).toBe("0.000");
+      expect(left(fromNote, 3, "invoice")).toBe("0.000");
+      // Invoiced from the quote: the delivery note has nothing left.
+      const fromQuote = chain([...nodes, { id: 5, origin: 1, type: "invoice", status: "authorized", qty: "4" }]);
+      expect(left(fromQuote, 3, "invoice")).toBe("0.000");
+      expect(left(fromQuote, 1, "invoice")).toBe("0.000");
+    });
+
+    it("quote 10 -> delivery 10 -> invoice from it -> credit note 4 with return: the quote is closed", () => {
+      const c = chain([
+        { id: 1, type: "quote", status: "issued", qty: "10" },
+        { id: 2, origin: 1, type: "delivery_note", status: "issued", qty: "10" },
+        { id: 3, origin: 2, type: "invoice", status: "authorized", qty: "10" },
+        { id: 4, origin: 3, type: "credit_note", status: "authorized", qty: "4", returnsGoods: true },
+      ]);
+      expect(left(c, 1, "invoice")).toBe("0.000");
+      expect(left(c, 2, "invoice")).toBe("0.000");
+    });
+
+    it("voiding a delivery note that was invoiced again never strands that invoice", () => {
+      const c = chain([
+        { id: 1, type: "invoice", status: "authorized", qty: "10" },
+        { id: 2, origin: 1, type: "delivery_note", status: "voided", qty: "10" },
+        { id: 3, origin: 1, type: "credit_note", status: "authorized", qty: "4" },
+        { id: 4, origin: 2, type: "invoice", status: "authorized", qty: "4" },
+      ]);
+      // 6 + 4 billed, nothing out: 10 can be delivered again (from the first invoice, which
+      // also bounds the second one).
+      expect(left(c, 1, "delivery_note")).toBe("10.000");
+      expect(left(c, 4, "delivery_note")).toBe("4.000");
+    });
+
+    it("allocateInvoiceable shares what the quote can still bill, newest delivery first", () => {
+      const items: ChainItem[] = [
+        { id: 1, originItemId: null, documentId: 10, documentType: "quote", documentStatus: "issued", quantity: "10", returnsGoods: false },
+        { id: 2, originItemId: 1, documentId: 20, documentType: "delivery_note", documentStatus: "issued", quantity: "6", returnsGoods: false },
+        { id: 3, originItemId: 1, documentId: 30, documentType: "delivery_note", documentStatus: "issued", quantity: "4", returnsGoods: false },
+        { id: 4, originItemId: 1, documentId: 40, documentType: "invoice", documentStatus: "authorized", quantity: "5", returnsGoods: false },
+      ];
+      const allocated = allocateInvoiceable(items, [3, 2]);
+      expect(allocated.get(3)?.toFixed(3)).toBe("4.000");
+      expect(allocated.get(2)?.toFixed(3)).toBe("1.000");
+    });
+  });
+
+  it("property: random chains keep deliveries and billing within the root, and everything billed deliverable", () => {
     // Deterministic PRNG (mulberry32), so a failure can be replayed.
     const random = (seed: number) => () => {
       seed = (seed + 0x6d2b79f5) | 0;
@@ -301,6 +465,8 @@ describe("ConversionChain: returned goods never reopen capacity beyond what was 
       ];
       const build = () => new ConversionChain(items);
       const rootDelivered = (c: ConversionChain) => c.totals(1).delivered;
+      // States the service allows but the chain cannot attribute (DECISIONES 87, known limit)
+      // are skipped: see `returnsAttributable`.
 
       for (let step = 0; step < 25; step += 1) {
         const c = build();
@@ -326,7 +492,8 @@ describe("ConversionChain: returned goods never reopen capacity beyond what was 
           };
           items.push(candidate);
           // `returns_exceed_delivered`: the service refuses it (nothing written).
-          if (rootDelivered(build()).isNegative()) items.pop();
+          const next = build();
+          if (rootDelivered(next).isNegative() || !returnsAttributable(next)) items.pop();
         } else {
           // Status changes: authorize / reject a pending document, void a delivery note or quote.
           const node = pick(items);
@@ -342,28 +509,21 @@ describe("ConversionChain: returned goods never reopen capacity beyond what was 
             continue;
           }
           // `delivery_note_has_returns`: the service refuses it.
-          if (rootDelivered(build()).isNegative()) node.documentStatus = before;
+          const next = build();
+          if (rootDelivered(next).isNegative() || !returnsAttributable(next)) {
+            node.documentStatus = before;
+          }
         }
 
         const after = build();
-        const counted = (type: DocumentType, statuses: DocumentStatus[], returns = false) =>
-          items
-            .filter(
-              (item) =>
-                item.documentType === type &&
-                statuses.includes(item.documentStatus) &&
-                (!returns || item.returnsGoods),
-            )
-            .reduce((sum, item) => sum + Number(item.quantity), 0);
-        const deliveries = counted("delivery_note", ["issued"]);
-        const returns = counted("credit_note", ["authorized", "pending_cae"], true);
         const context = `run ${run} step ${step}: ${JSON.stringify(items)}`;
-        expect(deliveries - returns, context).toBeLessThanOrEqual(rootQty + 1e-9);
-        expect(deliveries, context).toBeLessThanOrEqual(rootQty + 1e-9);
-        expect(deliveries - returns, context).toBeGreaterThanOrEqual(-1e-9);
+        // Deliveries within the root, billing within the root minus returns, everything billed
+        // deliverable, delivery notes consistent, allocation exact (DECISIONES 87).
+        expect(chainViolations(after, 1), context).toEqual([]);
         for (const item of items) {
           expect(after.deliveredOf(item.id).isNegative(), context).toBe(false);
           expect(after.remaining(item.id, "delivery_note").isNegative(), context).toBe(false);
+          expect(after.remaining(item.id, "invoice").isNegative(), context).toBe(false);
         }
       }
     }

@@ -8,22 +8,22 @@ import {
   unavailableReasonText,
 } from "@/components/documents/attempts";
 import { type CreditableLine, DocumentActions } from "@/components/documents/document-actions";
-import { unitText } from "@/components/documents/units";
-import { DocumentStatusBadge } from "@/components/documents/status-badge";
+import { DocumentStatusBadge, QuoteProgressBadge } from "@/components/documents/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDocNumber } from "@/domain/customer";
 import { formatDateTime, formatIsoDate } from "@/domain/dates";
 import { isConversionAllowed } from "@/domain/document-conversion";
 import { invoiceLetter } from "@/domain/invoice-letter";
+import { quoteProgress } from "@/domain/quote-progress";
 import { formatMoney, formatPercentage, formatQuantity, toDecimal } from "@/domain/money";
 import { unitPriceWithVat } from "@/domain/totals";
 import { vatIncludedLineTotals } from "@/domain/vat-included-lines";
 import { t } from "@/i18n/es";
+import { formatQuantityWithUnit } from "@/lib/units";
 import { firstValue, parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import type { Db } from "@/server/db/types";
 import { getCompanySettings } from "@/server/services/company";
 import {
   type AuthorizationAttempt,
@@ -35,6 +35,7 @@ import {
   getConversionStatus,
   getDocument,
   getStockpileCreditPreview,
+  getVoidInfo,
 } from "@/server/services/documents";
 
 import { receiptPath } from "../../cuenta-corriente/paths";
@@ -98,6 +99,18 @@ function AttemptRow({ attempt }: { attempt: AuthorizationAttempt }) {
   );
 }
 
+/** A quantity of the status columns: "—" when zero or unknown, so what is left stands out. */
+function QuantityCell({ value, strong = false }: { value: string | undefined; strong?: boolean }) {
+  const zero = value === undefined || toDecimal(value).isZero();
+  return (
+    <td
+      className={`px-3 py-2 text-right tabular-nums whitespace-nowrap ${zero ? "text-muted-foreground" : strong ? "font-semibold" : ""}`}
+    >
+      {zero ? "—" : formatQuantity(value)}
+    </td>
+  );
+}
+
 function statusOf(items: ItemConversionStatus[]): Map<number, ItemConversionStatus> {
   return new Map(items.map((item) => [item.itemId, item]));
 }
@@ -106,15 +119,17 @@ function anyLeft(items: ItemConversionStatus[], target: "invoice" | "delivery_no
   return items.some((item) => toDecimal(item.remaining[target]).greaterThan(0));
 }
 
+type StockpilePreview = Awaited<ReturnType<typeof getStockpileCreditPreview>>;
+
 /** Credit note lines of an authorized invoice: the stockpile rules when it is an acopio. */
-async function creditLinesOf(
-  db: Db,
+function creditLinesOf(
   document: DocumentDetail,
   status: Map<number, ItemConversionStatus>,
-): Promise<CreditableLine[]> {
+  stockpilePreview: StockpilePreview | null,
+): CreditableLine[] {
   if (document.type !== "invoice" || document.status !== "authorized") return [];
   if (document.isStockpile) {
-    const preview = new Map((await getStockpileCreditPreview(db, document.id)).map((line) => [line.itemId, line]));
+    const preview = new Map((stockpilePreview ?? []).map((line) => [line.itemId, line]));
     return document.items.flatMap((item) => {
       const line = preview.get(item.id);
       if (!line || !toDecimal(line.creditable).greaterThan(0)) return [];
@@ -201,13 +216,29 @@ export default async function CounterDocumentPage({
     document.type === "quote" && document.status === "draft" && document.originId === null
       ? editorPath({ draftId: document.id })
       : null;
-  const creditLines = await creditLinesOf(db, document, status);
+  // A stockpile invoice is withdrawn from the customer's pool, not through its chain: its
+  // per-line status comes from the same preview as its credit note dialog (T21, bug 4).
+  const stockpilePreview =
+    document.type === "invoice" && document.isStockpile && document.status === "authorized"
+      ? await getStockpileCreditPreview(db, document.id)
+      : null;
+  const stockpileLines = new Map((stockpilePreview ?? []).map((line) => [line.itemId, line]));
+  const creditLines = creditLinesOf(document, status, stockpilePreview);
+  const voidInfo = document.status === "voided" ? await getVoidInfo(db, document.id) : null;
+  const progress = quoteProgress(document.type, document.status, conversion);
 
   const technical = attempts.filter(isTechnicalAttempt);
   const visibleAttempts = attempts.filter((attempt) => !isTechnicalAttempt(attempt));
   const showInvoiced = document.type !== "invoice" && document.type !== "credit_note";
-  const showDelivered = document.type !== "delivery_note" && document.type !== "credit_note";
+  const showDelivered =
+    document.type !== "delivery_note" && document.type !== "credit_note" && stockpilePreview === null;
   const showCredited = document.type === "invoice";
+  // One "what is left" column per action this document allows now (stockpile: its own columns).
+  const leftTargets = (["invoice", "delivery_note", "credit_note"] as const).filter(
+    (target) =>
+      isConversionAllowed(document.type, document.status, target) &&
+      !(document.isStockpile && target !== "invoice"),
+  );
 
   return (
     <main className="flex w-full max-w-6xl flex-1 flex-col gap-5 p-4 md:p-8">
@@ -219,9 +250,29 @@ export default async function CounterDocumentPage({
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-semibold tracking-tight">{label}</h1>
           <DocumentStatusBadge status={document.status} />
+          {progress ? <QuoteProgressBadge progress={progress} /> : null}
           {document.isStockpile ? <Badge variant="secondary">{t("documents.stockpile")}</Badge> : null}
           {document.returnsGoods ? <Badge variant="secondary">{t("documents.returnsGoods")}</Badge> : null}
         </div>
+        {voidInfo ? (
+          <section
+            aria-label={t("documents.voidInfo.title")}
+            className="rounded-lg border border-foreground/15 bg-muted/50 p-3 text-sm"
+          >
+            <p className="font-medium">
+              {voidInfo.userName
+                ? t("documents.voidInfo.when", { date: formatDateTime(voidInfo.at), user: voidInfo.userName })
+                : t("documents.voidInfo.whenSystem", { date: formatDateTime(voidInfo.at) })}
+            </p>
+            <p className="break-words">
+              {voidInfo.reason === "arca_rejected"
+                ? t("documents.voidInfo.arcaRejected")
+                : voidInfo.reason
+                  ? t("documents.voidInfo.reason", { reason: voidInfo.reason })
+                  : t("documents.voidInfo.noReason")}
+            </p>
+          </section>
+        ) : null}
         {document.status === "pending_cae" ? (
           <p role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
             {t("counter.result.fiscal.pending.body")}
@@ -325,26 +376,32 @@ export default async function CounterDocumentPage({
                 </th>
                 {showInvoiced ? <th className="text-right">{t("documents.conversion.invoiced")}</th> : null}
                 {showDelivered ? <th className="text-right">{t("documents.conversion.delivered")}</th> : null}
+                {stockpilePreview ? (
+                  <>
+                    <th className="text-right">{t("documents.conversion.stockpile.withdrawn")}</th>
+                    <th className="text-right">{t("documents.conversion.stockpile.creditableNow")}</th>
+                    <th className="text-right">{t("documents.conversion.stockpile.reserved")}</th>
+                  </>
+                ) : null}
                 {showCredited ? <th className="text-right">{t("documents.conversion.credited")}</th> : null}
-                <th className="text-left">{t("documents.conversion.pending")}</th>
+                {leftTargets.map((target) => (
+                  <th key={target} className="text-right">
+                    {t(`documents.conversion.left.${target}`)}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {document.items.map((item, index) => {
                 const line = status.get(item.id);
-                const pendingParts = line
-                  ? (["invoice", "delivery_note", "credit_note"] as const)
-                      .filter((target) => toDecimal(line.remaining[target]).greaterThan(0))
-                      .map((target) =>
-                        t(`documents.conversion.left.${target}`, { quantity: formatQuantity(line.remaining[target]) }),
-                      )
-                  : [];
+                const stockpileLine = stockpileLines.get(item.id);
+                const returned = line ? toDecimal(line.returned) : null;
                 return (
                   <tr key={item.id} className="border-t align-top">
                     <td className="px-3 py-2 font-mono text-xs whitespace-nowrap">{item.articleCode}</td>
                     <td className="max-w-96 px-3 py-2 break-words">{item.description}</td>
                     <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
-                      {formatQuantity(item.quantity)} {unitText(item.unitCode)}
+                      {formatQuantityWithUnit(item.quantity, item.unitCode)}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                       {formatMoney(showGross ? unitPriceWithVat(item.unitPrice, item.vatRate) : item.unitPrice)}
@@ -359,18 +416,26 @@ export default async function CounterDocumentPage({
                       <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.invoiced) : "—"}</td>
                     ) : null}
                     {showDelivered ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.delivered) : "—"}</td>
+                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        {line ? formatQuantity(line.delivered) : "—"}
+                        {returned?.greaterThan(0) ? (
+                          <span className="block text-xs text-muted-foreground">
+                            {t("documents.conversion.deliveredReturned", { quantity: formatQuantity(returned) })}
+                          </span>
+                        ) : null}
+                      </td>
                     ) : null}
-                    {showCredited ? (
-                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{line ? formatQuantity(line.credited) : "—"}</td>
+                    {stockpilePreview ? (
+                      <>
+                        <QuantityCell value={stockpileLine?.alreadyWithdrawn} />
+                        <QuantityCell value={stockpileLine?.creditableNow} strong />
+                        <QuantityCell value={stockpileLine?.reservedByPendingNotes} />
+                      </>
                     ) : null}
-                    <td className="px-3 py-2 text-xs">
-                      {pendingParts.length === 0 ? (
-                        <span className="text-muted-foreground">{t("documents.conversion.nothing")}</span>
-                      ) : (
-                        pendingParts.join(" · ")
-                      )}
-                    </td>
+                    {showCredited ? <QuantityCell value={line?.credited} /> : null}
+                    {leftTargets.map((target) => (
+                      <QuantityCell key={target} value={line?.remaining[target]} strong />
+                    ))}
                   </tr>
                 );
               })}

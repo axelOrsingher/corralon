@@ -2,6 +2,7 @@ import type {
   CustomerDocType,
   DocumentLetter,
   DocumentType,
+  PaymentTerm,
   VatCondition,
   VatRate,
 } from "@/domain/types";
@@ -53,6 +54,8 @@ export interface PrintableDocument {
   stockpileBalance?: PrintableStockpileBalance[];
   /** Quotes: days the prices are valid. */
   validityDays?: number;
+  /** Invoices: "Condición de venta" (Contado / Cuenta corriente); null when not known. */
+  saleCondition?: PaymentTerm | null;
   notes: string | null;
   /** Invoices and credit notes (always authorized when printed). */
   authorization: PrintableAuthorization | null;

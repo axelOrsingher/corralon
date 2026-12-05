@@ -51,6 +51,7 @@ import {
   shareLinksAfterCommit,
 } from "../comprobantes/action-helpers";
 import { documentPath, editorPath } from "../comprobantes/paths";
+import { receiptPath } from "../cuenta-corriente/paths";
 import type { ShareLinks } from "../comprobantes/share";
 
 // Server actions of the document editor (T14). Each one checks the role first, validates its
@@ -320,6 +321,8 @@ export interface InvoiceResultView extends ShareLinks {
   draftDiscarded: boolean;
   /** Something failed after the invoice was committed (Spanish). */
   warnings: string[];
+  /** Links to what the sale created besides the invoice: its receipt and delivery notes (T21). */
+  createdLinks: { label: string; href: string }[];
 }
 
 export type InvoiceResult = ActionResult<{ result: InvoiceResultView }>;
@@ -406,8 +409,11 @@ export async function invoiceAction(input: InvoiceInput): Promise<InvoiceResult>
     const earlier = await afterCommit("earlier delivery notes", warnings, [] as NoteRef[], () =>
       noteRefs(db, sale.earlierDeliveryNoteIds ?? []),
     );
+    // Set inside the callback below (an object, so TypeScript does not narrow it to null).
+    const created: { receiptId: number | null } = { receiptId: null };
     const facts = await afterCommit("sale facts", warnings, null as StoredSaleFacts | null, async () => {
       const stored = await getSaleFacts(db, sale.invoice.id);
+      created.receiptId = stored.receiptId;
       return {
         paymentTerm: stored.paymentTerm,
         receiptIssued: stored.receiptIssued,
@@ -434,6 +440,15 @@ export async function invoiceAction(input: InvoiceInput): Promise<InvoiceResult>
             : null,
         draftDiscarded,
         warnings,
+        createdLinks: [
+          ...(created.receiptId === null
+            ? []
+            : [{ label: t("counter.result.receiptLink"), href: receiptPath(created.receiptId) }]),
+          ...(facts?.deliveryNotes ?? []).map((note) => ({
+            label: t("counter.result.deliveryNoteLink", { label: deliveryNoteLabel(note) }),
+            href: documentPath(note.id),
+          })),
+        ],
         ...links,
       },
     };

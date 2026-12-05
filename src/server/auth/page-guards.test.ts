@@ -42,4 +42,29 @@ describe("page guards", () => {
     expect(calls.length, `${route} does not call requireArea`).toBeGreaterThan(0);
     expect(new Set(calls)).toEqual(new Set([area]));
   });
+
+  // With cacheComponents + partialPrefetching, a client navigation re-renders only below the
+  // layout the two routes share, and a <Suspense> above it does not count (DECISIONES 88).
+  // Every page reads the session (`requireArea`), so every segment directory that holds a page
+  // (or a deeper one) needs its own loading.tsx boundary, or `next dev` logs "uncached data
+  // during prerendering or a navigation".
+  it("every segment directory with pages has a loading.tsx", () => {
+    const dirs = new Set<string>();
+    for (const [, file] of pages) {
+      let dir = relative(appDir, file).split(sep).slice(0, -1);
+      while (dir.length > 0) {
+        dirs.add(dir.join(sep));
+        dir = dir.slice(0, -1);
+      }
+    }
+    const missing = [...dirs].filter((dir) => {
+      try {
+        readFileSync(`${appDir}${sep}${dir}${sep}loading.tsx`);
+        return false;
+      } catch {
+        return true;
+      }
+    });
+    expect(missing).toEqual([]);
+  });
 });

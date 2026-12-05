@@ -6,6 +6,7 @@ import {
   type EditorTarget,
 } from "@/components/documents/document-editor";
 import { type EditorLine, conventionFor, formatQuantityText } from "@/components/documents/editor-state";
+import { originEditorLines } from "@/components/documents/origin-lines";
 import { buttonVariants } from "@/components/ui/button";
 import { isConversionAllowed } from "@/domain/document-conversion";
 import { formatDecimal, toDecimal } from "@/domain/money";
@@ -116,35 +117,14 @@ async function loadOrigin(db: Db, originId: number, targetParam: string): Promis
       (article) => [article.id, article],
     ),
   );
-  const lines: Omit<EditorLine, "key">[] = [];
-  for (const item of origin.items) {
-    const remaining = status.get(item.id)?.remaining[target] ?? "0.000";
-    if (!toDecimal(remaining).greaterThan(0)) continue;
-    lines.push({
-      article: {
-        id: item.articleId,
-        code: item.articleCode,
-        description: item.description,
-        unitCode: item.unitCode,
-        vatRate: item.vatRate,
-        listPrice: item.unitPrice,
-        stock: articles.get(item.articleId)?.stock ?? "0.000",
-      },
-      quantityText: formatQuantityText(toDecimal(remaining)),
-      discountText: "",
-      priceText: null,
-      origin: {
-        itemId: item.id,
-        unitPrice: item.unitPrice,
-        discountPct: item.discountPct,
-        description: item.description,
-        maxQuantity: remaining,
-      },
-    });
-  }
-  if (lines.length === 0) {
-    return { ok: false, text: t("domainErrors.nothing_left_to_convert"), backHref: back };
-  }
+  // With nothing left the editor still renders (it shows "nothing left" itself): after a
+  // conversion that takes everything, the action's revalidation re-renders this page with the
+  // origin used up, and the editor must keep its success screen (T21, bug 1).
+  const lines = originEditorLines(
+    origin.items,
+    (itemId) => status.get(itemId)?.remaining[target] ?? "0.000",
+    (articleId) => articles.get(articleId)?.stock ?? "0.000",
+  );
   return {
     ok: true,
     initial: {

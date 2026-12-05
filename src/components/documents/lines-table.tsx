@@ -12,11 +12,12 @@ import {
   type EditorState,
   type EditorTotals,
   type LineIssue,
+  formatTypedPrice,
   moveLineFocus,
   quantityEcho,
 } from "./editor-state";
 import { StockText } from "./item-entry";
-import { unitText } from "./units";
+import { unitText } from "@/lib/units";
 
 type Field = "quantity" | "discount" | "price";
 
@@ -242,7 +243,7 @@ export function LinesTable({
                           decimalTyped: formatQuantity(view.ambiguity.decimal),
                         })
                       : view.quantity !== null
-                        ? quantityEcho(view.quantity, unitText(line.article.unitCode))
+                        ? quantityEcho(view.quantity, line.article.unitCode)
                         : null}
                   </p>
                 </td>
@@ -267,6 +268,12 @@ export function LinesTable({
                         onBlur={() => {
                           if (line.priceText !== null && line.priceText.trim() === "") {
                             dispatch({ type: "reset_price", key: line.key });
+                          } else if (line.priceText !== null) {
+                            // "48000" reads "48.000,00" once the cell is left (T21).
+                            const formatted = formatTypedPrice(line.priceText);
+                            if (formatted !== line.priceText) {
+                              dispatch({ type: "set_price", key: line.key, text: formatted });
+                            }
                           }
                         }}
                         onKeyDown={(event) => onCellKeyDown(event, index, "price")}

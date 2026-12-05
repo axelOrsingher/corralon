@@ -30,6 +30,7 @@ import {
   getDocument,
   issueDocument,
   listDocuments,
+  getVoidInfo,
   updateDraft,
   voidDocument,
 } from "./index";
@@ -501,12 +502,16 @@ describe("drafts, immutability and audit", () => {
     await expectCode(deleteDraft(db, quote.id, actor), "document_not_editable");
     await expectCode(issueDocument(db, quote.id, actor), "invalid_status_transition");
 
-    await voidDocument(db, quote.id, actor);
+    // Every void asks for a reason (T21).
+    await expectCode(voidDocument(db, quote.id, actor, "   "), "void_reason_required");
+    expect(await getVoidInfo(db, quote.id)).toBeNull();
+    await voidDocument(db, quote.id, actor, "  Motivo de prueba ");
     const [row] = await db.select().from(documents).where(eq(documents.id, quote.id));
     expect(row!.status).toBe("voided");
     expect(row!.number).toBe(quote.number);
+    expect(await getVoidInfo(db, quote.id)).toMatchObject({ reason: "Motivo de prueba", userName: expect.any(String) });
 
-    await expectCode(voidDocument(db, quote.id, actor), "invalid_status_transition");
+    await expectCode(voidDocument(db, quote.id, actor, "Motivo de prueba"), "invalid_status_transition");
     await expectCode(deleteDraft(db, quote.id, actor), "document_not_editable");
     expect(await auditActions(quote.id)).toEqual(["create", "void"]);
   });
@@ -514,7 +519,7 @@ describe("drafts, immutability and audit", () => {
   it("an authorized invoice asks for a credit note", async () => {
     const quote = await createQuote(db, { customerId: custA, items: standardItems() }, actor);
     const invoice = await authorizedFrom(quote.id, "invoice");
-    await expectCode(voidDocument(db, invoice.id, actor), "authorized_document_requires_credit_note");
+    await expectCode(voidDocument(db, invoice.id, actor, "Motivo de prueba"), "authorized_document_requires_credit_note");
     await expectCode(deleteDraft(db, invoice.id, actor), "authorized_document_requires_credit_note");
     await expectCode(
       updateDraft(db, { documentId: invoice.id, items: standardItems() }, actor),
@@ -665,7 +670,7 @@ describe("drafts made from another document", () => {
   it("a draft whose origin was voided can no longer be issued", async () => {
     const quote = await createQuote(db, { customerId: custA, items: [{ articleId: art21, quantity: "1" }] }, actor);
     const draft = await createFromOrigin(db, { originId: quote.id, type: "delivery_note" }, actor);
-    await voidDocument(db, quote.id, actor);
+    await voidDocument(db, quote.id, actor, "Motivo de prueba");
     await expectCode(
       db.transaction((tx) => issueDraft(tx, draft.id, actor, DELIVERY_NOTES)),
       "invalid_conversion",
@@ -812,12 +817,13 @@ describe("conversion between documents", () => {
     await db.update(documents).set({ status: "pending_cae" }).where(eq(documents.id, creditNote.id));
 
     const [quoteBags] = await getConversionStatus(db, quote.id);
-    // Invoiced 60 - 15 credited.
+    // Invoiced 60 - 15 credited; the credit note is still pending CAE, so it does not reopen
+    // invoicing yet (100 - 60, DECISIONES 87): 55 once it is authorized.
     expect(quoteBags).toMatchObject({
       invoiced: "45.000",
       credited: "15.000",
       delivered: "10.000",
-      remaining: { invoice: "55.000", delivery_note: "90.000", credit_note: "0.000" },
+      remaining: { invoice: "40.000", delivery_note: "90.000", credit_note: "0.000" },
     });
     const [invoiceBags] = await getConversionStatus(db, invoice.id);
     expect(invoiceBags).toMatchObject({
@@ -829,6 +835,16 @@ describe("conversion between documents", () => {
       remaining: { invoice: "0.000", delivery_note: "35.000", credit_note: "45.000" },
     });
 
+    await expectCode(
+      createFromOrigin(
+        db,
+        { originId: quote.id, type: "invoice", selection: [{ originItemId: bags!.id, quantity: "40.001" }] },
+        actor,
+      ),
+      "conversion_quantity_exceeded",
+    );
+    await db.update(documents).set({ status: "authorized", number: 3, cae: "12345678901235" }).where(eq(documents.id, creditNote.id));
+    expect((await getConversionStatus(db, quote.id))[0]!.remaining.invoice).toBe("55.000");
     await expectCode(
       createFromOrigin(
         db,
@@ -1024,7 +1040,7 @@ describe("documents with movements only leave draft through their own service", 
     );
 
     // Voiding it is also its service's job.
-    await expect(voidDocument(db, issued.id, actor)).rejects.toThrow(/reverse its movements/);
+    await expect(voidDocument(db, issued.id, actor, "Motivo de prueba")).rejects.toThrow(/reverse its movements/);
     await expect(db.transaction((tx) => markVoided(tx, issued.id, actor))).rejects.toThrow(
       /its own service/,
     );

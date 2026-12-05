@@ -55,8 +55,8 @@ describe("receipt PDF", () => {
     expect(text).toContain("Martínez, Juan Pablo");
     expect(text).toContain("Cheque 4455");
     expect(text).toContain("Factura B 0003-00000123");
-    expect(text).toContain("$ 1.500,00");
-    expect(text).toContain("$ 290,00");
+    expect(text).toContain("$\u00a01.500,00");
+    expect(text).toContain("$\u00a0290,00");
     expect(text).toContain("DOCUMENTO NO VÁLIDO COMO FACTURA");
     expect(receiptPdfFileName(receipt.number)).toBe("Recibo-0003-00000012.pdf");
   });
@@ -68,8 +68,8 @@ describe("receipt PDF", () => {
     expect(text).toContain("ANULADO");
     expect(text).toContain("Cheque rechazado");
     expect(text).toContain("Sin aplicar");
-    expect(text).toContain("$ 0,00");
-    expect(text).not.toContain("$ 290,00");
+    expect(text).toContain("$\u00a00,00");
+    expect(text).not.toContain("$\u00a0290,00");
   });
 });
 
@@ -107,10 +107,10 @@ describe("statement PDF", () => {
       }),
     );
     expect(text).toContain("Saldo a favor a aplicar");
-    expect(text).toContain("-$ 1.210,00");
+    expect(text).toContain("-$\u00a01.210,00");
     const withDebt = extractPdfText(await renderStatementPdf({ ...statement, entries: entries.slice(0, 3) }));
     expect(withDebt).toContain("Deuda sin comprobante (saldo inicial / ajustes)");
-    expect(withDebt).toContain("$ 6.850,00");
+    expect(withDebt).toContain("$\u00a06.850,00");
   });
 
   it("a truncated statement says so and prints the opening balance", async () => {
@@ -127,8 +127,8 @@ describe("statement PDF", () => {
     expect(text).toContain("RESUMEN DE CUENTA");
     expect(text).toContain("Desde el 01/11/2026");
     expect(text).toContain("Saldo anterior");
-    expect(text).toContain("-$ 50,00");
-    expect(text).toContain("$ 6.950,00");
+    expect(text).toContain("-$\u00a050,00");
+    expect(text).toContain("$\u00a06.950,00");
     expect(text).toContain("Facturas impagas");
     // The age cell is right-aligned: the extracted text may split the number from the word.
     expect(text).toMatch(/28\s*días/);
@@ -162,14 +162,14 @@ describe("statement WhatsApp", () => {
     expect(link.ok).toBe(true);
     if (!link.ok) return;
     expect(link.url.startsWith("https://wa.me/5492494123456?text=")).toBe(true);
-    expect(link.message).toContain("Saldo pendiente: $ 1.234,50.");
+    expect(link.message).toContain("Saldo pendiente: $\u00a01.234,50.");
     expect(link.message).toContain("https://corralon.example/mostrador/cuenta-corriente/7/resumen.pdf");
     expect(link.message).toContain("Corralón Demo");
   });
 
   it("says when the customer has credit or no debt, and without base URL there is no link", () => {
     expect(buildStatementWhatsAppMessage({ ...source, balance: "-10.00" }, { pdfUrl: null })).toContain(
-      "saldo a favor de $ 10,00",
+      "saldo a favor de $\u00a010,00",
     );
     const settled = buildStatementWhatsAppMessage({ ...source, balance: "0.00" }, { pdfUrl: null });
     expect(settled).toContain("No tenés saldo pendiente.");

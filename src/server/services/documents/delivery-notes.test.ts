@@ -25,7 +25,9 @@ import {
   listPendingDeliveriesPage,
   listStock,
   listStockMovements,
+  quoteInvoicingLines,
 } from "../stock";
+import { quoteProgress } from "@/domain/quote-progress";
 
 import {
   createFromOrigin,
@@ -348,6 +350,58 @@ describe("credit notes and stock", () => {
     expect(await movementsOf(creditOnly.id)).toEqual([]);
     expect(await stockOf(a)).toBe("-6.000");
     await expectViewMatchesMovements();
+  });
+
+  it("a delivery note made from an invoice is never offered for invoicing after a credit note with return", async () => {
+    const a = nextArticle();
+    const quote = await createQuote(db, { customerId, items: [{ articleId: a, quantity: "10" }] }, actor);
+    const invoice = await issueInvoice(db, arca(), { originId: quote.id, paymentTerm: "account" }, actor, hooks);
+    const [invoiceLine] = await itemsOf(invoice.id);
+    const note = await issueDeliveryNote(
+      db,
+      { originId: invoice.id, selection: [{ originItemId: invoiceLine!.id, quantity: "4" }] },
+      actor,
+    );
+    await issueCreditNote(
+      db,
+      arca(),
+      { invoiceId: invoice.id, selection: [{ originItemId: invoiceLine!.id, quantity: "2" }], returnsGoods: true },
+      actor,
+      hooks,
+    );
+    const [noteStatus] = await getConversionStatus(db, note.id);
+    expect(noteStatus).toMatchObject({ invoiced: "4.000", returned: "0.000", remaining: { invoice: "0.000" } });
+    expect((await listDeliveredNotInvoiced(db, { customerId })).map((row) => row.deliveryNoteId)).not.toContain(note.id);
+    // The returned goods close that part of the sale: the quote has nothing to invoice again
+    // (DECISIONES 87); the invoice (8 still billed, 2 out) still has 6 to deliver.
+    expect((await getConversionStatus(db, quote.id))[0]!.remaining.invoice).toBe("0.000");
+    expect((await getConversionStatus(db, invoice.id))[0]!.remaining.delivery_note).toBe("6.000");
+    // Derived list state (T21): 8 of 10 invoiced after the credit note.
+    const lines = (await quoteInvoicingLines(db, [quote.id])).get(quote.id);
+    expect(lines).toEqual([{ quantity: "10.000", invoiced: "8.000" }]);
+    expect(quoteProgress("quote", "issued", lines!)).toBe("partly_invoiced");
+  });
+
+  it("delivery note -> invoice -> credit note: returned goods are not invoiced again, credited-only goods are", async () => {
+    for (const [returnsGoods, expected] of [
+      [true, "0.000"],
+      [false, "2.000"],
+    ] as const) {
+      const a = nextArticle();
+      const note = await issueDeliveryNote(db, { customerId, items: [{ articleId: a, quantity: "5" }] }, actor);
+      const invoice = await issueInvoice(db, arca(), { originId: note.id, paymentTerm: "account" }, actor, hooks);
+      const [invoiceLine] = await itemsOf(invoice.id);
+      await issueCreditNote(
+        db,
+        arca(),
+        { invoiceId: invoice.id, selection: [{ originItemId: invoiceLine!.id, quantity: "2" }], returnsGoods },
+        actor,
+        hooks,
+      );
+      expect((await getConversionStatus(db, note.id))[0]!.remaining.invoice).toBe(expected);
+      const listed = (await listDeliveredNotInvoiced(db, { customerId })).find((row) => row.deliveryNoteId === note.id);
+      expect(listed?.items[0]?.notInvoiced ?? "0.000").toBe(expected);
+    }
   });
 
   it("cannot return goods that were never delivered (nothing is written)", async () => {
@@ -807,7 +861,7 @@ describe("listPendingDeliveries / listDeliveredNotInvoiced (chain-aware SQL)", (
     const invoiceOfDeliveredQuote = await invoiceOf({ originId: quote.id, paymentTerm: "account" });
     // Quote partly delivered, invoiced, credited with and without return.
     const quote2 = await createQuote(db, { customerId: other, items: [{ articleId: a, quantity: "10" }] }, actor);
-    await issueDeliveryNote(db, { originId: quote2.id, selection: [{ originItemId: (await itemsOf(quote2.id))[0]!.id, quantity: "3" }] }, actor);
+    const quote2Note = await issueDeliveryNote(db, { originId: quote2.id, selection: [{ originItemId: (await itemsOf(quote2.id))[0]!.id, quantity: "3" }] }, actor);
     const invoice2 = await invoiceOf({ originId: quote2.id, paymentTerm: "account" });
     const [line2] = await itemsOf(invoice2.id);
     await issueCreditNote(db, arca(), { invoiceId: invoice2.id, selection: [{ originItemId: line2!.id, quantity: "2" }], returnsGoods: true }, actor, hooks);
@@ -852,19 +906,23 @@ describe("listPendingDeliveries / listDeliveredNotInvoiced (chain-aware SQL)", (
     expect(page.rows.map((row) => row.invoiceId)).toEqual(ids.slice(2, 4));
     expect((await listPendingDeliveries(db, { customerId: other, pageSize: 2 })).map((row) => row.invoiceId)).toEqual(ids.slice(0, 2));
 
-    // Delivered, not invoiced: the quote2 delivery is covered by its invoice, the others too.
+    // Delivered, not invoiced (same rule as getConversionStatus, DECISIONES 87): of quote2 (10),
+    // 7 are billed and still to deliver (the invoice lists 7 above), 2 came back and 1 left that
+    // nobody bills any more (credited without return), so its delivery note is invoiceable for 1.
     const standalone = await issueDeliveryNote(db, { customerId: other, items: [{ articleId: a, quantity: "6" }] }, actor);
     await invoiceOf({ originId: standalone.id, selection: [{ originItemId: (await itemsOf(standalone.id))[0]!.id, quantity: "4" }], paymentTerm: "account" });
     const quote3 = await createQuote(db, { customerId: other, items: [{ articleId: a, quantity: "5" }] }, actor);
     const quote3Note = await issueDeliveryNote(db, { originId: quote3.id }, actor);
     const notInvoiced = await listDeliveredNotInvoiced(db, { customerId: other });
+    expect((await getConversionStatus(db, quote2Note.id))[0]!.remaining.invoice).toBe("1.000");
     expect(notInvoiced.map((row) => [row.deliveryNoteId, row.items.map((item) => item.notInvoiced)])).toEqual([
+      [quote2Note.id, ["1.000"]],
       [standalone.id, ["2.000"]],
       [quote3Note.id, ["5.000"]],
     ]);
     // Invoicing quote3 (from the quote) covers its delivery note.
     await invoiceOf({ originId: quote3.id, paymentTerm: "account" });
-    expect((await listDeliveredNotInvoiced(db, { customerId: other })).map((row) => row.deliveryNoteId)).toEqual([standalone.id]);
+    expect((await listDeliveredNotInvoiced(db, { customerId: other })).map((row) => row.deliveryNoteId)).toEqual([quote2Note.id, standalone.id]);
   });
 });
 

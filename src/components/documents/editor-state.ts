@@ -4,7 +4,7 @@ import {
   PERCENTAGE_DECIMALS,
   QUANTITY_DECIMALS,
   ZERO,
-  formatQuantity,
+  formatDecimal,
   roundMoney,
   toDecimal,
   toMoneyString,
@@ -19,6 +19,7 @@ import {
   unitPriceWithVat,
 } from "@/domain/totals";
 import { vatIncludedLineTotals } from "@/domain/vat-included-lines";
+import { formatQuantityWithUnit } from "@/lib/units";
 import type { InvoiceLetter } from "@/domain/types";
 
 /**
@@ -231,8 +232,8 @@ export function parseQuickEntry(text: string): { quantity: string; quantityText:
 }
 
 /** "1.250 kg", "2 bolsas"-style echo of a canonical quantity, es-AR. */
-export function quantityEcho(quantity: string, unitText: string): string {
-  return `${formatQuantity(quantity)} ${unitText}`;
+export function quantityEcho(quantity: string, unitCode: string): string {
+  return formatQuantityWithUnit(quantity, unitCode);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -264,6 +265,17 @@ export type EditorAction =
   /** The customer changed: new convention and the new list prices / stock of each article. */
   | { type: "reprice"; convention: PriceConvention; articles: readonly EditorArticle[] }
   | { type: "clear" };
+
+/**
+ * A typed unit price as the cell shows it once the clerk leaves it: "48000" → "48.000,00"
+ * (T21). Text that is not a valid price with at most 2 decimals stays as typed (the line shows
+ * the error), so formatting never changes what the price means.
+ */
+export function formatTypedPrice(text: string): string {
+  const value = tryParseLocalizedDecimal(text.trim());
+  if (value === null || !value.isFinite() || value.isNegative() || value.decimalPlaces() > 2) return text;
+  return formatDecimal(value, 2);
+}
 
 function isPlainLine(line: EditorLine): boolean {
   if (line.priceText !== null || line.origin !== undefined) return false;
@@ -577,6 +589,7 @@ export type EditorCommand =
   | "delivery_note"
   | "help"
   | "discard"
+  | "undo_discard"
   | "focus_customer"
   | "focus_article"
   | "focus_notes";
@@ -601,6 +614,7 @@ export const EDITOR_SHORTCUTS = {
   issue_quote: "F9",
   help: "F1",
   discard: "Alt+Supr",
+  undo_discard: "Alt+Z",
   focus_customer: "Alt+C",
   focus_article: "Alt+A",
   focus_notes: "Alt+O",
@@ -618,6 +632,8 @@ export function editorCommandFor(event: KeyInput): EditorCommand | null {
         return "focus_article";
       case "o":
         return "focus_notes";
+      case "z":
+        return "undo_discard";
       default:
         return null;
     }

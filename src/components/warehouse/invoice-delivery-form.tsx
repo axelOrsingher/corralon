@@ -6,7 +6,6 @@ import { useRef, useState, useTransition } from "react";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { unitText } from "@/components/documents/units";
 import { formatQuantity } from "@/domain/money";
 import {
   allPendingTexts,
@@ -15,6 +14,7 @@ import {
   quantityInputText,
 } from "@/domain/warehouse";
 import { t } from "@/i18n/es";
+import { formatQuantityWithUnit, unitText } from "@/lib/units";
 import type { ActionResult } from "@/lib/action-result";
 import { newRequestId } from "@/lib/request-id";
 
@@ -180,6 +180,12 @@ export function InvoiceDeliveryForm({
     );
   }
 
+  // Nothing left to deliver. Rendered here (not by the page) so the result above survives the
+  // re-render that follows a delivery of everything (T21, bug 1).
+  if (lines.length === 0) {
+    return <p className="rounded-lg bg-muted p-4 text-base">{t("warehouse.invoice.nothingLeft")}</p>;
+  }
+
   return (
     <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
       <div className="grid grid-cols-2 gap-2">
@@ -227,7 +233,7 @@ export function InvoiceDeliveryForm({
                 <div>
                   <dt className="text-muted-foreground">{t("warehouse.invoice.remaining")}</dt>
                   <dd className="font-semibold tabular-nums">
-                    {formatQuantity(line.remaining)} {unit}
+                    {formatQuantityWithUnit(line.remaining, line.unitCode)}
                   </dd>
                 </div>
               </dl>

@@ -6,6 +6,8 @@ import { WhatsAppButton } from "@/components/whatsapp-button";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DateHint } from "@/components/form/field";
+import { ShortcutLink } from "@/components/shortcut-link";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -90,7 +92,8 @@ function StatementTable({ statement }: { statement: AccountStatement }) {
           {statement.dateFrom === null && !statement.truncated ? null : (
             <TableRow className="bg-muted/40">
               <TableCell className="tabular-nums">
-                {formatIsoDate(statement.entries[0]?.date ?? statement.dateFrom ?? "")}
+                {/* The balance AT the start of the period, not at its first movement (T21). */}
+                {formatIsoDate(statement.dateFrom ?? statement.entries[0]?.date ?? "")}
               </TableCell>
               <TableCell className="font-medium">{t("account.statement.opening")}</TableCell>
               <TableCell />
@@ -248,9 +251,9 @@ export default async function CustomerAccountPage({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={registerPaymentPath(id)} className={buttonVariants({ size: "lg" })}>
+          <ShortcutLink href={registerPaymentPath(id)} altKey="r">
             {t("account.actions.registerPayment")}
-          </Link>
+          </ShortcutLink>
           <a
             href={statementPdfPath(id, period)}
             target="_blank"
@@ -415,13 +418,19 @@ export default async function CustomerAccountPage({
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-lg font-semibold">{t("account.statement.title")}</h2>
-          <Form action={accountPath(id)} className="flex flex-wrap items-end gap-2">
+          <Form key={`${statement.dateFrom ?? ""}|${statement.dateTo ?? ""}`} action={accountPath(id)} className="flex flex-wrap items-end gap-2">
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">{t("account.statement.from")}</span>
+              <span className="text-muted-foreground">
+                {t("account.statement.from")}
+                <DateHint />
+              </span>
               <Input type="date" name="desde" defaultValue={statement.dateFrom ?? ""} className="h-9 w-40" />
             </label>
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">{t("account.statement.to")}</span>
+              <span className="text-muted-foreground">
+                {t("account.statement.to")}
+                <DateHint />
+              </span>
               <Input type="date" name="hasta" defaultValue={statement.dateTo ?? ""} className="h-9 w-40" />
             </label>
             <Button type="submit" variant="outline" size="lg">

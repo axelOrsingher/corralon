@@ -1,11 +1,9 @@
-import { requireArea } from "@/server/auth/session";
+import { AreaLayout } from "@/components/app-shell/area-layout";
 
 /**
  * Sends any role other than warehouse (and admin) back to its own area. This is a redirect, not
- * the protection: a page renders in parallel with its layouts, so every page of this area
- * calls `requireArea("warehouse")` itself before reading or rendering anything.
+ * the protection: every page of this area calls `requireArea("warehouse")` itself.
  */
-export default async function WarehouseLayout({ children }: { children: React.ReactNode }) {
-  await requireArea("warehouse");
-  return children;
+export default function WarehouseLayout({ children }: { children: React.ReactNode }) {
+  return <AreaLayout area="warehouse">{children}</AreaLayout>;
 }

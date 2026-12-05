@@ -48,6 +48,8 @@ export type PrintableSource = Pick<
   | "items"
   | "vatBreakdown"
 > & {
+  /** Invoices: "Condición de venta" (cash / current account). Optional for older callers. */
+  paymentTerm?: DocumentDetail["paymentTerm"];
   origin: Pick<
     DocumentSummary,
     "type" | "letter" | "pointOfSale" | "number" | "date" | "isStockpile"
@@ -309,6 +311,7 @@ export function toPrintableDocument(
     stockpileDelivery:
       type === "delivery_note" && (source.isStockpile || source.origin?.isStockpile === true),
     validityDays: type === "quote" ? QUOTE_VALIDITY_DAYS : undefined,
+    saleCondition: type === "invoice" ? (source.paymentTerm ?? null) : null,
     notes: source.notes,
     authorization: fiscal
       ? authorization(source, type, source.letter as "A" | "B", company, voucher)

@@ -89,7 +89,7 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 | Integración ecommerce (Tienda Nube, Mercado Libre, WooCommerce) | [Ábaco] | v3 [Confirmar] |
 | Medios de pago | [Ábaco] | v3 |
 | Balanzas | [Ábaco] | No |
-| App para celulares/tablets | [Ábaco] (distribuidores) | MVP vía PWA — las pantallas de depósito están hechas para celular; falta el manifest para instalarla y no funciona sin conexión |
+| App para celulares/tablets | [Ábaco] (distribuidores) | MVP vía PWA ✅ — instalable (manifest e íconos, `DECISIONES.md` 90) y las pantallas de depósito están hechas para celular; no funciona sin conexión (sin service worker) |
 | Armado de cargas para reparto | [Ábaco] (distribuidores) | v3 |
 | Multiempresa | [Ábaco] (plan Full) | No |
 | ✅ Usuarios ilimitados con permisos por rol | [Ábaco] | MVP (roles básicos) |

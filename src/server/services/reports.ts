@@ -10,6 +10,8 @@ import {
   averageOf,
   eachDay,
   percentChange,
+  positiveShare,
+  positiveShareBase,
   previousPeriod,
   shareOf,
 } from "@/domain/reports";
@@ -487,14 +489,19 @@ export interface SalesByCustomer {
 
 export const SALES_TOP_CUSTOMERS = 20;
 
-function groupRow(row: SignedTotalsRow, totalNet: string): SalesGroupRow {
+/**
+ * A row of a breakdown by customer / payment term / user. Its share is over `shareBase`, the
+ * sum of the POSITIVE rows: a user who only issued credit notes (negative) has no share and
+ * does not push the others over 100 % (T21, `positiveShareBase`).
+ */
+function groupRow(row: SignedTotalsRow, shareBase: string): SalesGroupRow {
   return {
     net: row.net,
     vat: row.vat,
     total: row.total,
     invoiceCount: Number(row.invoice_count),
     creditNoteCount: Number(row.credit_note_count),
-    share: shareOf(row.net, totalNet),
+    share: positiveShare(row.net, shareBase),
   };
 }
 
@@ -514,6 +521,7 @@ export async function getSalesByCustomer(
       order by sum(sign * net_amount) desc, ${customers.legalName}, s.customer_id`,
   );
   const totalNet = sumMoney(rows.map((row) => row.net));
+  const base = positiveShareBase(rows.map((row) => row.net));
   const limit = options.limit === undefined ? SALES_TOP_CUSTOMERS : options.limit;
   const shown = limit === null ? rows : rows.slice(0, limit);
   const rest = limit === null ? [] : rows.slice(limit);
@@ -521,7 +529,7 @@ export async function getSalesByCustomer(
     rows: shown.map((row) => ({
       customerId: Number(row.customer_id),
       legalName: row.legal_name,
-      ...groupRow(row, totalNet),
+      ...groupRow(row, base),
     })),
     others:
       rest.length === 0
@@ -536,7 +544,7 @@ export async function getSalesByCustomer(
                 invoice_count: rest.reduce((count, row) => count + Number(row.invoice_count), 0),
                 credit_note_count: rest.reduce((count, row) => count + Number(row.credit_note_count), 0),
               },
-              totalNet,
+              base,
             ),
           },
     totalNet,
@@ -562,8 +570,8 @@ export async function getSalesByPaymentTerm(db: Db, filters: SalesFilters): Prom
       select payment_term, ${SIGNED_TOTALS} from sales_docs
       group by payment_term order by payment_term nulls last`,
   );
-  const totalNet = sumMoney(rows.map((row) => row.net));
-  return rows.map((row) => ({ paymentTerm: row.payment_term, ...groupRow(row, totalNet) }));
+  const base = positiveShareBase(rows.map((row) => row.net));
+  return rows.map((row) => ({ paymentTerm: row.payment_term, ...groupRow(row, base) }));
 }
 
 export interface SalesByUserRow extends SalesGroupRow {
@@ -582,8 +590,8 @@ export async function getSalesByUser(db: Db, filters: SalesFilters): Promise<Sal
       group by s.user_id, ${users.name}
       order by sum(sign * net_amount) desc, ${users.name}`,
   );
-  const totalNet = sumMoney(rows.map((row) => row.net));
-  return rows.map((row) => ({ userId: Number(row.user_id), name: row.name, ...groupRow(row, totalNet) }));
+  const base = positiveShareBase(rows.map((row) => row.net));
+  return rows.map((row) => ({ userId: Number(row.user_id), name: row.name, ...groupRow(row, base) }));
 }
 
 // ---------------------------------------------------------------------------------------------

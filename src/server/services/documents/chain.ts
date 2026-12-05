@@ -103,7 +103,11 @@ export interface ItemConversionStatus {
   description: string;
   /** All quantities as `numeric(14,3)` strings. */
   quantity: string;
-  /** Invoiced minus credited (see `ConvertedTotals`). */
+  /**
+   * Invoiced minus credited (see `ConvertedTotals`); a delivery note made from an invoice shows
+   * what that invoice still bills of it: its quantity under a live, uncredited invoice, less
+   * after a credit note without return (`ConversionChain.invoicedOf`, DECISIONES 87).
+   */
   invoiced: string;
   credited: string;
   /** Credited with the goods coming back (credit notes with `returns_goods`). */
@@ -169,7 +173,7 @@ export async function getConversionStatus(
       articleCode: item.articleCode,
       description: item.description,
       quantity: toQuantityString(item.quantity),
-      invoiced: toQuantityString(totals.invoiced),
+      invoiced: toQuantityString(chain.invoicedOf(item.id)),
       credited: toQuantityString(totals.credited),
       returned: toQuantityString(totals.returned),
       delivered: toQuantityString(chain.deliveredOf(item.id)),

@@ -436,7 +436,7 @@ function StatementPdf({ data }: { data: PrintableStatement }) {
         <Table
           rows={[
             ...(hasOpening
-              ? [{ date: data.entries[0]?.date ?? data.dateFrom ?? data.issuedOn, description: t("account.pdf.opening"), voided: false, debit: "0", credit: "0", balance: data.openingBalance }]
+              ? [{ date: data.dateFrom ?? data.entries[0]?.date ?? data.issuedOn, description: t("account.pdf.opening"), voided: false, debit: "0", credit: "0", balance: data.openingBalance }]
               : []),
             ...data.entries,
           ]}

@@ -587,7 +587,7 @@ describe("from a quote, drafts and immutability", () => {
       "authorized_document_requires_credit_note",
     );
     await expectCode(deleteDraft(db, invoice.id, actor), "authorized_document_requires_credit_note");
-    await expectCode(voidDocument(db, invoice.id, actor), "authorized_document_requires_credit_note");
+    await expectCode(voidDocument(db, invoice.id, actor, "Motivo de prueba"), "authorized_document_requires_credit_note");
     await expectDbError(
       db.update(documents).set({ total: "1.00" }).where(eq(documents.id, invoice.id)),
       "cannot be changed",

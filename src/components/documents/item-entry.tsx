@@ -20,7 +20,7 @@ import {
   readQuantity,
 } from "./editor-state";
 import { Kbd } from "./kbd";
-import { unitText } from "./units";
+import { unitText } from "@/lib/units";
 
 const SEARCH_DELAY_MS = 150;
 
@@ -54,6 +54,8 @@ export interface ItemEntryHandle {
    * added as is: the command must stop.
    */
   flush: () => Promise<{ ok: true } | { ok: false; message: string }>;
+  /** Empties the entry line and its hints ("Agregado: …"): the cart was discarded. */
+  clear: () => void;
 }
 
 /** Spanish prompt of an ambiguous quantity ("¿1,25 o 1.250 kg?"). */
@@ -176,7 +178,7 @@ export function ItemEntry({
     if (!onAdd(article, value)) return false;
     setLastAdded(
       t("counter.items.added", {
-        quantity: quantityEcho(value, unitText(article.unitCode)),
+        quantity: quantityEcho(value, article.unitCode),
         code: article.code,
         description: article.description,
       }),
@@ -272,6 +274,16 @@ export function ItemEntry({
       requestAnimationFrame(() => target?.focus());
       return { ok: false, message: t(`counter.errors.pendingEntry.${decision.reason}`, { text: decision.text }) };
     },
+    clear() {
+      setPicked(null);
+      latest.current.picked = null;
+      setQuantity("1");
+      latest.current.quantity = "1";
+      setConfirmed(null);
+      setMessage(null);
+      setLastAdded(null);
+      resetSearch();
+    },
   }));
 
   function onSearchKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
@@ -317,7 +329,7 @@ export function ItemEntry({
   const quick = picked === null ? parseQuickEntry(query) : null;
   const echo =
     reading?.ok === true && picked !== null
-      ? t("counter.items.quantityEcho", { quantity: quantityEcho(reading.value, unitText(picked.unitCode)) })
+      ? t("counter.items.quantityEcho", { quantity: quantityEcho(reading.value, picked.unitCode) })
       : reading !== null && !reading.ok && reading.reason === "ambiguous" && picked !== null
         ? ambiguityText(reading, picked.unitCode)
         : quick !== null

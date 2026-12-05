@@ -132,7 +132,7 @@ export default async function CounterCurrentAccountPage({
     <main className="flex w-full max-w-5xl flex-1 flex-col gap-4 p-4 md:p-8">
       <h1 className="text-2xl font-semibold tracking-tight">{t("account.title")}</h1>
 
-      <Form action={ACCOUNT_BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
+      <Form key={query} action={ACCOUNT_BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
         <Input
           name="q"
           type="search"

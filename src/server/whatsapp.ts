@@ -1,5 +1,6 @@
 import "server-only";
 
+import { formatIsoDate } from "@/domain/dates";
 import { formatDocumentNumber } from "@/domain/document-conversion";
 import {
   QUOTE_VALIDITY_DAYS,
@@ -22,7 +23,7 @@ import type { DocumentDetail } from "@/server/services/documents";
 
 export type WhatsAppSource = Pick<
   DocumentDetail,
-  "id" | "type" | "letter" | "pointOfSale" | "number" | "status" | "total"
+  "id" | "type" | "letter" | "pointOfSale" | "number" | "status" | "total" | "date"
 > & { customer: Pick<DocumentDetail["customer"], "legalName" | "phone"> };
 
 /**
@@ -53,7 +54,11 @@ function documentLabel(source: WhatsAppSource): string {
   return `${name}${letter}${number}`;
 }
 
-/** The Spanish message for a document; `pdfUrl` null leaves the link line out. */
+/**
+ * The Spanish message for a document. With `pdfUrl` it "sends" the document (with its link);
+ * with `pdfUrl` null nothing is attached, so it only INFORMS number, date and total and offers
+ * the printed copy (T21) instead of saying "te enviamos".
+ */
 export function buildDocumentWhatsAppMessage(
   source: WhatsAppSource,
   { pdfUrl, companyName }: { pdfUrl: string | null; companyName?: string | null },
@@ -61,13 +66,15 @@ export function buildDocumentWhatsAppMessage(
   const params = {
     document: documentLabel(source),
     total: formatMoney(source.total),
+    date: formatIsoDate(source.date),
     days: QUOTE_VALIDITY_DAYS,
   };
-  const body = isPdfDocumentType(source.type)
-    ? t(`whatsapp.messages.${source.type}`, params)
-    : t("whatsapp.messages.other", params);
+  const kind = isPdfDocumentType(source.type) ? source.type : "other";
+  const body =
+    pdfUrl === null ? t(`whatsapp.messages.noLink.${kind}`, params) : t(`whatsapp.messages.${kind}`, params);
   const lines = [t("whatsapp.messages.greeting", { name: source.customer.legalName.trim() }), body];
   if (pdfUrl !== null) lines.push(t("whatsapp.messages.link", { url: pdfUrl }));
+  else lines.push(t("whatsapp.messages.noLink.copy"));
   if (companyName) lines.push(t("whatsapp.messages.signature", { company: companyName }));
   return lines.join("\n");
 }

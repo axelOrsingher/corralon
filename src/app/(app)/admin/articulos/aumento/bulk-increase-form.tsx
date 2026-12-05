@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -68,6 +69,8 @@ export function BulkIncreaseForm({ categories, suppliers, fixedLists }: Props) {
     preview: BulkPreviewData;
   } | null>(null);
   const [failure, setFailure] = useState<ActionFailure<BulkIncreaseField> | null>(null);
+  /** What the last apply changed, kept on screen until the next edit (T21). */
+  const [applied, setApplied] = useState<{ changed: number; href: string } | null>(null);
   const [previewing, startPreview] = useTransition();
   const [applying, startApply] = useTransition();
   const busy = previewing || applying;
@@ -78,6 +81,7 @@ export function BulkIncreaseForm({ categories, suppliers, fixedLists }: Props) {
     setValues((current) => ({ ...current, ...patch }));
     setPreviewed(null);
     setFailure(null);
+    setApplied(null);
   }
 
   function preview(event: React.FormEvent<HTMLFormElement>) {
@@ -113,6 +117,10 @@ export function BulkIncreaseForm({ categories, suppliers, fixedLists }: Props) {
         );
         setPreviewed(null);
         setValues((current) => ({ ...current, percentage: "" }));
+        const search = new URLSearchParams();
+        if (confirmed.supplierId) search.set("proveedor", confirmed.supplierId);
+        if (confirmed.categoryId) search.set("rubro", confirmed.categoryId);
+        setApplied({ changed, href: search.size > 0 ? `/admin/articulos?${search}` : "/admin/articulos" });
         router.refresh();
       } else {
         // Whatever failed (typically a stale preview), what is on screen can no longer be
@@ -128,7 +136,8 @@ export function BulkIncreaseForm({ categories, suppliers, fixedLists }: Props) {
   return (
     <div className="flex flex-col gap-6">
       <form onSubmit={preview} className="flex flex-col gap-5" noValidate>
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        {/* "Aplicar a" names a list ("Precio fijo de la lista …"): its column is the widest. */}
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-[minmax(8rem,10rem)_minmax(18rem,1.5fr)_minmax(12rem,1fr)_minmax(12rem,1fr)]">
           <FormField
             htmlFor="percentage"
             label={t("prices.bulk.percentage")}
@@ -214,6 +223,25 @@ export function BulkIncreaseForm({ categories, suppliers, fixedLists }: Props) {
           </Button>
         </div>
       </form>
+
+      {applied ? (
+        <section
+          role="status"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950 ring-1 ring-emerald-200"
+        >
+          <span className="font-medium">
+            {applied.changed === 0
+              ? t("prices.bulk.appliedNone")
+              : applied.changed === 1
+                ? t("prices.bulk.appliedOne")
+                : t("prices.bulk.applied", { count: applied.changed })}
+          </span>
+          <span>{t("prices.bulk.appliedHistory")}</span>
+          <Link href={applied.href} className="font-medium underline underline-offset-4">
+            {t("prices.bulk.appliedLink")}
+          </Link>
+        </section>
+      ) : null}
 
       {data && previewed ? (
         <section aria-live="polite" className="flex flex-col gap-3">

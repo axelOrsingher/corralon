@@ -3,6 +3,7 @@
 import Form from "next/form";
 import { useRouter } from "next/navigation";
 
+import { DateHint } from "@/components/form/field";
 import { Input } from "@/components/ui/input";
 
 /**
@@ -29,7 +30,10 @@ export function WarehouseDayPicker({
         <input key={key} type="hidden" name={key} value={paramValue} />
       ))}
       <label className="flex flex-col gap-1 text-sm">
-        <span className="text-muted-foreground">{label}</span>
+        <span className="text-muted-foreground">
+          {label}
+          <DateHint />
+        </span>
         <Input
           type="date"
           name="fecha"

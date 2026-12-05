@@ -38,7 +38,7 @@ export default async function AdminSuppliersPage({
         </Link>
       </header>
 
-      <Form action={BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
+      <Form key={query} action={BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
         <Input
           name="q"
           type="search"

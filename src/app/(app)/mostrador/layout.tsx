@@ -1,11 +1,9 @@
-import { requireArea } from "@/server/auth/session";
+import { AreaLayout } from "@/components/app-shell/area-layout";
 
 /**
  * Sends any role other than counter (and admin) back to its own area. This is a redirect, not
- * the protection: a page renders in parallel with its layouts, so every page of this area
- * calls `requireArea("counter")` itself before reading or rendering anything.
+ * the protection: every page of this area calls `requireArea("counter")` itself.
  */
-export default async function CounterLayout({ children }: { children: React.ReactNode }) {
-  await requireArea("counter");
-  return children;
+export default function CounterLayout({ children }: { children: React.ReactNode }) {
+  return <AreaLayout area="counter">{children}</AreaLayout>;
 }

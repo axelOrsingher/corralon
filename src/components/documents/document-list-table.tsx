@@ -6,11 +6,12 @@ import { useEffect, useRef } from "react";
 
 import { formatIsoDate } from "@/domain/dates";
 import { formatMoney } from "@/domain/money";
+import type { QuoteProgress } from "@/domain/quote-progress";
 import type { DocumentStatus } from "@/domain/types";
 import { t } from "@/i18n/es";
 
 import { moveHighlight } from "./editor-state";
-import { DocumentStatusBadge } from "./status-badge";
+import { DocumentStatusBadge, QuoteProgressBadge } from "./status-badge";
 
 export interface DocumentListRow {
   id: number;
@@ -21,6 +22,8 @@ export interface DocumentListRow {
   status: DocumentStatus;
   total: string;
   isStockpile: boolean;
+  /** Derived state of an issued quote ("Facturado" / "Facturado parcial"); null otherwise. */
+  progress?: QuoteProgress | null;
 }
 
 /**
@@ -83,7 +86,10 @@ export function DocumentListTable({ rows, searchInputId }: { rows: DocumentListR
               <td className="px-3 py-2 tabular-nums">{formatIsoDate(row.date)}</td>
               <td className="max-w-80 px-3 py-2 break-words">{row.customerName}</td>
               <td className="px-3 py-2">
-                <DocumentStatusBadge status={row.status} />
+                <span className="flex flex-wrap gap-1">
+                  <DocumentStatusBadge status={row.status} />
+                  {row.progress ? <QuoteProgressBadge progress={row.progress} /> : null}
+                </span>
               </td>
               <td className="px-3 py-2 text-right tabular-nums">{formatMoney(row.total)}</td>
             </tr>

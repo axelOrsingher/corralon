@@ -185,7 +185,7 @@ describe("customer credit vs. undocumented debt (S1, S2, S5)", () => {
       applyReceiptBalance(db, { receiptId: receipt.id, applications: [{ documentId: later.id, amount: "1210.00" }] }, actor),
       "receipt_credit_already_used",
     );
-    expect(error.params).toMatchObject({ available: "$ 0,00" });
+    expect(error.params).toMatchObject({ available: "$\u00a00,00" });
     // The invoice is still open for its whole total and the receipt page offers nothing.
     expect((await listOpenInvoices(db, customer)).map((row) => row.open)).toEqual(["1210.00"]);
     const detail = (await getReceipt(db, receipt.id))!;

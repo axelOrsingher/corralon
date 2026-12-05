@@ -249,7 +249,7 @@ beforeAll(async () => {
     { customerId: consumer, items: [{ articleId: art21.id, quantity: "50", unitPrice: "1000" }] },
     admin,
   );
-  await voidDocument(db, quote.id, admin);
+  await voidDocument(db, quote.id, admin, "Motivo de prueba");
   ids.quote = quote.id;
   // A receipt: part of the oldest invoice.
   await createReceipt(

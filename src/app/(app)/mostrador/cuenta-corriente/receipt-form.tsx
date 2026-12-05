@@ -114,6 +114,9 @@ export function ReceiptForm({
   const totals = receiptTotals(validPayments, applications);
   const after = positionAfterReceipt(position, totals);
   const overApplied = toDecimal(totals.unapplied).isNegative();
+  /** There are open invoices and nothing was applied to them yet. */
+  const notAppliedYet =
+    invoices.length > 0 && toDecimal(totals.applied).isZero() && toDecimal(totals.unapplied).greaterThan(0);
   const amountDue = toDecimal(position.amountDue);
 
   function collectAll() {
@@ -215,7 +218,12 @@ export function ReceiptForm({
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h2 className="text-lg font-semibold">{t("account.form.paymentsTitle")}</h2>
-          <FormField htmlFor="receipt-date" label={t("account.form.date")} className="w-44">
+          <FormField
+            htmlFor="receipt-date"
+            label={t("account.form.date")}
+            hint={t("common.dateHint")}
+            className="w-44"
+          >
             <Input
               id="receipt-date"
               type="date"
@@ -353,11 +361,19 @@ export function ReceiptForm({
           { label: t("account.form.totals.due"), value: formatMoney(position.amountDue) },
           { label: t("account.form.totals.total"), value: formatMoney(totals.total), strong: true },
           { label: t("account.form.totals.applied"), value: formatMoney(totals.applied) },
-          { label: t("account.form.totals.unapplied"), value: formatMoney(totals.unapplied) },
+          // Before choosing what to apply, the money is not "a favor" of a customer who still
+          // owes: it is just not applied yet (T21). Only one of the two lines is shown then.
+          ...(notAppliedYet
+            ? []
+            : [{ label: t("account.form.totals.unapplied"), value: formatMoney(totals.unapplied) }]),
           ...(toDecimal(position.undocumentedDebt).isZero()
             ? []
-            : [{ label: t("account.form.totals.debtAfter"), value: formatMoney(after.undocumentedDebt) }]),
-          { label: t("account.form.totals.creditAfter"), value: formatMoney(after.customerCredit) },
+            : [{ label: t("account.form.totals.undocumentedAfter"), value: formatMoney(after.undocumentedDebt) }]),
+          { label: t("account.form.totals.debtAfter"), value: formatMoney(after.amountDue), strong: true },
+          {
+            label: notAppliedYet ? t("account.form.totals.notAppliedYet") : t("account.form.totals.creditAfter"),
+            value: formatMoney(notAppliedYet ? totals.unapplied : after.customerCredit),
+          },
         ]}
         warning={overApplied ? t("account.form.errors.overApplied") : null}
       />

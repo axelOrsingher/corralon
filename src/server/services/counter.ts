@@ -311,6 +311,8 @@ export interface SaleFacts {
   paymentTerm: PaymentTerm | null;
   /** A receipt that is not voided pays (part of) the invoice: the cash sale's cobro. */
   receiptIssued: boolean;
+  /** That receipt (the first one), for the link on the result screen; null when none. */
+  receiptId: number | null;
   /** Issued delivery notes made from the invoice, oldest first. */
   deliveryNotes: DocumentRef[];
 }
@@ -327,17 +329,23 @@ export async function getSaleFacts(db: Db, invoiceId: number): Promise<SaleFacts
     .where(eq(documents.id, invoiceId));
   if (invoice === undefined) throw new DomainError("document_not_found");
   const [receipt] = await db
-    .select({ id: paymentApplications.id })
+    .select({ id: paymentApplications.id, receiptId: paymentApplications.receiptId })
     .from(paymentApplications)
     .innerJoin(documents, eq(documents.id, paymentApplications.receiptId))
     .where(and(eq(paymentApplications.documentId, invoiceId), ne(documents.status, "voided")))
+    .orderBy(asc(paymentApplications.receiptId))
     .limit(1);
   const deliveryNotes = await db
     .select(refColumns)
     .from(documents)
     .where(and(eq(documents.originId, invoiceId), eq(documents.type, "delivery_note"), eq(documents.status, "issued")))
     .orderBy(asc(documents.id));
-  return { paymentTerm: invoice.paymentTerm, receiptIssued: receipt !== undefined, deliveryNotes };
+  return {
+    paymentTerm: invoice.paymentTerm,
+    receiptIssued: receipt !== undefined,
+    receiptId: receipt?.receiptId ?? null,
+    deliveryNotes,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

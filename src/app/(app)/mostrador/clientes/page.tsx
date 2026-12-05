@@ -59,7 +59,7 @@ export default async function CounterCustomersPage({
         </Link>
       </header>
 
-      <Form action={BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
+      <Form key={`${query}|${status}`} action={BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
         <Input
           name="q"
           type="search"

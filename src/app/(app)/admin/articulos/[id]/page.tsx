@@ -179,9 +179,9 @@ export default async function ArticleDetailPage({ params }: PageProps<"/admin/ar
             <p className="text-sm text-muted-foreground">{t("prices.history.empty")}</p>
           ) : (
             <>
-              <Table>
+              <Table className="min-w-[46rem]">
                 <TableHeader>
-                  <TableRow>
+                  <TableRow className="[&>th]:whitespace-nowrap [&>th]:px-3">
                     <TableHead>{t("prices.history.date")}</TableHead>
                     <TableHead>{t("prices.history.concept")}</TableHead>
                     <TableHead className="text-right">{t("prices.history.from")}</TableHead>

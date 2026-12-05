@@ -4,7 +4,7 @@ import Link from "next/link";
 import { DocumentListTable, ListSearchKeys } from "@/components/documents/document-list-table";
 import { Kbd } from "@/components/documents/kbd";
 import { PendingBanner } from "@/components/documents/pending-banner";
-import { NativeSelect } from "@/components/form/field";
+import { DateHint, NativeSelect } from "@/components/form/field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { formatIsoDate, isIsoDate } from "@/domain/dates";
@@ -14,7 +14,8 @@ import { firstValue, parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getCounterCustomer } from "@/server/services/counter";
-import { listDeliveredNotInvoiced } from "@/server/services/stock";
+import { listDeliveredNotInvoiced, quoteInvoicingLines } from "@/server/services/stock";
+import { quoteProgress } from "@/domain/quote-progress";
 import { documentLabel, listDocuments, listPendingAuthorizations } from "@/server/services/documents";
 
 import { receiptPath } from "../cuenta-corriente/paths";
@@ -39,7 +40,7 @@ export default async function CounterDocumentsPage({ searchParams }: PageProps<"
   const requestedPage = Number.parseInt(firstValue(params.pagina), 10);
 
   const db = getDb();
-  const [list, pending, customer, notInvoiced] = await Promise.all([
+  const [list, pending, customer, notInvoiced, drafts] = await Promise.all([
     listDocuments(db, {
       type,
       status,
@@ -52,11 +53,19 @@ export default async function CounterDocumentsPage({ searchParams }: PageProps<"
     listPendingAuthorizations(db),
     customerId === undefined ? Promise.resolve(null) : getCounterCustomer(db, customerId),
     listDeliveredNotInvoiced(db, customerId === undefined ? {} : { customerId }),
+    // Saved drafts, so they do not pile up unseen (DECISIONES 89).
+    listDocuments(db, { status: "draft", customerId, pageSize: 1 }),
   ]);
+  // Derived "Facturado" / "Facturado parcial" of the issued quotes of this page (T21).
+  const quoteLines = await quoteInvoicingLines(
+    db,
+    list.rows.filter((row) => row.type === "quote" && row.status === "issued").map((row) => row.id),
+  );
 
   const query: DocumentListQuery = { type, status, q, from, to, customerId };
   const filtered = Boolean(type || status || q || from || to || customerId);
   const rows = list.rows.map((row) => ({
+    progress: quoteProgress(row.type, row.status, quoteLines.get(row.id) ?? []),
     id: row.id,
     // Receipts have their own screen (T16).
     href: row.type === "receipt" ? receiptPath(row.id) : documentPath(row.id),
@@ -84,6 +93,21 @@ export default async function CounterDocumentsPage({ searchParams }: PageProps<"
         <PendingBanner count={pending.length} listHref={documentListPath({ status: "pending_cae" })} />
       ) : null}
 
+      {drafts.total > 0 && status !== "draft" ? (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3 text-sm">
+          <span className="font-medium">
+            {drafts.total === 1 ? t("documents.drafts.one") : t("documents.drafts.many", { count: drafts.total })}
+          </span>
+          <span className="text-muted-foreground">{t("documents.drafts.hint")}</span>
+          <Link
+            href={documentListPath({ status: "draft", customerId })}
+            className="font-medium underline underline-offset-4"
+          >
+            {t("documents.drafts.show")}
+          </Link>
+        </p>
+      ) : null}
+
       {notInvoiced.length > 0 ? (
         <details className="rounded-xl border px-4 py-3 text-sm">
           <summary className="cursor-pointer font-medium">
@@ -106,7 +130,7 @@ export default async function CounterDocumentsPage({ searchParams }: PageProps<"
         </details>
       ) : null}
 
-      <Form action={DOCUMENTS_BASE_PATH} className="flex flex-wrap items-end gap-2" role="search">
+      <Form key={JSON.stringify([q, type, status, from, to, customerId])} action={DOCUMENTS_BASE_PATH} className="flex flex-wrap items-end gap-2" role="search">
         {customerId !== undefined ? <input type="hidden" name="cliente" value={customerId} /> : null}
         <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1">
           <label htmlFor={SEARCH_ID} className="text-xs font-medium text-muted-foreground">
@@ -152,12 +176,14 @@ export default async function CounterDocumentsPage({ searchParams }: PageProps<"
         <div className="flex flex-col gap-1">
           <label htmlFor="documents-from" className="text-xs font-medium text-muted-foreground">
             {t("documents.filters.from")}
+            <DateHint />
           </label>
           <Input id="documents-from" name="desde" type="date" defaultValue={from} className="h-9 w-40" />
         </div>
         <div className="flex flex-col gap-1">
           <label htmlFor="documents-to" className="text-xs font-medium text-muted-foreground">
             {t("documents.filters.to")}
+            <DateHint />
           </label>
           <Input id="documents-to" name="hasta" type="date" defaultValue={to} className="h-9 w-40" />
         </div>

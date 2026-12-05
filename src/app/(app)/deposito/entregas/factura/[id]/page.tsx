@@ -52,9 +52,9 @@ export default async function WarehouseInvoiceDeliveryPage({ params }: PageProps
       </header>
       {!deliverable ? (
         <p className="rounded-lg bg-muted p-4 text-base">{t("warehouse.invoice.notDeliverable")}</p>
-      ) : invoice.lines.length === 0 ? (
-        <p className="rounded-lg bg-muted p-4 text-base">{t("warehouse.invoice.nothingLeft")}</p>
       ) : (
+        // Also with no lines left: the form shows "nothing left" itself, so its result screen
+        // survives the re-render that follows delivering everything.
         <InvoiceDeliveryForm
           invoiceId={invoice.invoiceId}
           lines={invoice.lines.map((line) => ({

@@ -2,8 +2,9 @@ import { and, asc, count, desc, eq, gte, inArray, lt, lte, or, sql, type SQL } f
 import { alias } from "drizzle-orm/pg-core";
 
 import { BUSINESS_TIME_ZONE, isIsoDate } from "@/domain/dates";
+import { type ChainItem, allocateInvoiceable } from "@/domain/document-conversion";
 import { DomainError } from "@/domain/errors";
-import { toDecimal, toQuantityString } from "@/domain/money";
+import { toQuantityString } from "@/domain/money";
 import type {
   DocumentLetter,
   DocumentStatus,
@@ -388,7 +389,7 @@ async function rowsOf<T>(db: Db, query: SQL): Promise<T[]> {
 const COUNTING = sql.raw(`('pending_cae', 'authorized')`);
 
 /**
- * `totals(top_id, deliveries, credited, returned, invoiced, stockpiled)` of the subtree of every
+ * `totals(top_id, deliveries, credited, returned, pending_credited, invoiced, stockpiled)` of the subtree of every
  * item in the CTE `tops(top_id)`: the SQL twin of `ConversionChain.totals` (same statuses).
  * Needs `with recursive`.
  */
@@ -403,6 +404,7 @@ const SUBTREE_TOTALS = sql`
       coalesce(sum(case when d.type = 'delivery_note' and d.status = 'issued' then i.quantity end), 0) as deliveries,
       coalesce(sum(case when d.type = 'credit_note' and d.status in ${COUNTING} then i.quantity end), 0) as credited,
       coalesce(sum(case when d.type = 'credit_note' and d.status in ${COUNTING} and d.returns_goods then i.quantity end), 0) as returned,
+      coalesce(sum(case when d.type = 'credit_note' and d.status = 'pending_cae' then i.quantity end), 0) as pending_credited,
       coalesce(sum(case when d.type = 'invoice' and d.status in ${COUNTING} then i.quantity
                         when d.type = 'credit_note' and d.status in ${COUNTING} then -i.quantity end), 0) as invoiced,
       coalesce(sum(case when d.is_stockpile and d.type = 'invoice' and d.status in ${COUNTING} then i.quantity
@@ -412,6 +414,36 @@ const SUBTREE_TOTALS = sql`
     join ${documents} d on d.id = i.document_id
     group by s.top_id
   )`;
+
+/**
+ * Per quote (of `quoteIds`), its lines with what is invoiced below each (invoices minus credit
+ * notes of the subtree, through delivery notes too: the SQL twin of `ConversionChain.totals`),
+ * for the derived "Facturado" / "Facturado parcial" state of the list (`quoteProgress`). One
+ * query for the whole page.
+ */
+export async function quoteInvoicingLines(
+  db: Db,
+  quoteIds: readonly number[],
+): Promise<Map<number, { quantity: string; invoiced: string }[]>> {
+  const result = new Map<number, { quantity: string; invoiced: string }[]>();
+  if (quoteIds.length === 0) return result;
+  const rows = await rowsOf<{ document_id: number; quantity: string; invoiced: string }>(
+    db,
+    sql`with recursive
+      tops(top_id) as (
+        select i.id from ${documentItems} i
+        where i.document_id in (${sql.join(quoteIds.map((id) => sql`${id}`), sql`, `)})
+      ),
+      ${SUBTREE_TOTALS}
+      select i.document_id::int as document_id, i.quantity::text as quantity,
+        t.invoiced::numeric(14, 3)::text as invoiced
+      from totals t join ${documentItems} i on i.id = t.top_id`,
+  );
+  for (const row of rows) {
+    result.set(row.document_id, [...(result.get(row.document_id) ?? []), { quantity: row.quantity, invoiced: row.invoiced }]);
+  }
+  return result;
+}
 
 export interface PendingDeliveryItem {
   /** `document_items.id` of the invoice line (the `originItemId` to deliver it). */
@@ -450,8 +482,9 @@ export interface PendingDeliveryFilters extends Page {
  * line and of every ancestor up to the root). Candidates: authorized, non-stockpile invoices
  * whose line passes a cheap pre-filter on its direct children (quantity minus its issued
  * delivery notes minus its credit notes without return > 0: never below the invoice's own
- * capacity, so it loses nothing, and it drops the old fully delivered invoices before the
- * recursive part runs).
+ * capacity while nothing was re-invoiced from its delivery notes, so it loses nothing; lines
+ * with such a re-invoice (DECISIONES 87) always go through), and it drops the old fully
+ * delivered invoices before the recursive part runs.
  */
 async function pendingDeliveryLines(db: Db, customerId: number | undefined) {
   return rowsOf<{ line_id: number; document_id: number; remaining: string; delivered: string }>(
@@ -463,13 +496,19 @@ async function pendingDeliveryLines(db: Db, customerId: number | undefined) {
         join ${documents} d on d.id = i.document_id
         where d.type = 'invoice' and d.status = 'authorized' and not d.is_stockpile
           ${customerId === undefined ? sql`` : sql`and d.customer_id = ${customerId}`}
-          and i.quantity - coalesce((
+          and (i.quantity - coalesce((
             select sum(ch.quantity) from ${documentItems} ch
             join ${documents} cd on cd.id = ch.document_id
             where ch.origin_item_id = i.id
               and ((cd.type = 'delivery_note' and cd.status = 'issued')
                 or (cd.type = 'credit_note' and cd.status in ${COUNTING} and not cd.returns_goods))
           ), 0) > 0
+          or exists (
+            select 1 from ${documentItems} ch
+            join ${documentItems} gc on gc.origin_item_id = ch.id
+            join ${documents} gd on gd.id = gc.document_id
+            where ch.origin_item_id = i.id and gd.type = 'invoice'
+          ))
       ),
       anc(line_id, node_id, parent_id) as (
         select l.line_id, i.id, i.origin_item_id
@@ -484,6 +523,8 @@ async function pendingDeliveryLines(db: Db, customerId: number | undefined) {
         select t.top_id, t.deliveries,
           case
             when d.type = 'invoice' and d.is_stockpile then 0
+            when d.type = 'invoice' and d.status in ${COUNTING}
+              then t.invoiced - greatest(t.deliveries - t.returned, 0)
             when d.type = 'invoice' then i.quantity - t.credited - greatest(t.deliveries - t.returned, 0)
             else i.quantity - t.deliveries - t.stockpiled
           end as capacity
@@ -615,74 +656,125 @@ export interface DeliveredNotInvoiced {
 }
 
 /**
- * Issued, non-stockpile delivery notes whose goods are not covered by an invoice
- * (`pending_cae` / `authorized`, minus its credit notes) in their chain, oldest first: delivered
- * before invoicing, delivered by `issueSale` for an invoice ARCA rejected, an invoice credited
- * without the goods coming back. Per chain line (root item), not invoiced =
- * `delivered (deliveries - returned) - invoiced` of the root; per delivery-note line at most
- * `quantity - returned - invoiced` of its own subtree (invoices made from it). When one root line
- * has several delivery notes, what is not invoiced is assigned to the NEWEST ones first (the
- * chain does not say which delivery an invoice of the quote covers). One query plus the
- * details of the delivery notes listed.
+ * Issued, non-stockpile delivery notes with goods that can still be invoiced from them, oldest
+ * first: delivered before invoicing, delivered by `issueSale` for an invoice ARCA rejected, an
+ * invoice credited without the goods coming back (DECISIONES 87). The amounts come from the
+ * domain (`allocateInvoiceable` over `ConversionChain`, the same rule as `getConversionStatus`
+ * and the conversion checks): per delivery-note line, `remaining(line, "invoice")`, shared out
+ * NEWEST delivery note first when several lines of one chain compete for what an ancestor (e.g.
+ * the quote) can still bill, so the amounts listed add up to what can really be invoiced.
+ *
+ * Two queries plus the details of the notes listed: (1) the candidate lines, filtered in SQL with
+ * the twin of `ConversionChain.ownCapacity(_, "invoice")` (minimum over the line and its
+ * ancestors > 0; a necessary condition, so it loses nothing and keeps the old fully invoiced
+ * notes out), with their root item; (2) every item of those roots' chains, for the domain.
  */
 export async function listDeliveredNotInvoiced(
   db: Db,
   filters: { customerId?: number } = {},
 ): Promise<DeliveredNotInvoiced[]> {
-  const rows = await rowsOf<{
-    line_id: number;
-    document_id: number;
-    own: string;
-    root_id: number;
-    root_left: string;
-  }>(
+  const candidates = await rowsOf<{ line_id: number; document_id: number; root_id: number }>(
     db,
     sql`with recursive
       dn as (
-        select i.id as line_id, i.document_id, i.quantity, i.origin_item_id
+        select i.id as line_id, i.document_id
         from ${documentItems} i
         join ${documents} d on d.id = i.document_id
         where d.type = 'delivery_note' and d.status = 'issued' and not d.is_stockpile
           ${filters.customerId === undefined ? sql`` : sql`and d.customer_id = ${filters.customerId}`}
       ),
-      up(line_id, node_id, parent_id) as (
-        select line_id, line_id, origin_item_id from dn
+      anc(line_id, node_id, parent_id) as (
+        select dn.line_id, i.id, i.origin_item_id
+        from dn join ${documentItems} i on i.id = dn.line_id
         union
-        select u.line_id, p.id, p.origin_item_id
-        from up u join ${documentItems} p on p.id = u.parent_id
+        select a.line_id, p.id, p.origin_item_id
+        from anc a join ${documentItems} p on p.id = a.parent_id
       ),
-      roots as (select line_id, node_id as root_id from up where parent_id is null),
-      tops(top_id) as (select line_id from dn union select root_id from roots),
-      ${SUBTREE_TOTALS}
-      select dn.line_id::int as line_id, dn.document_id::int as document_id,
-        greatest(dn.quantity - own.returned - own.invoiced, 0)::numeric(14, 3)::text as own,
-        r.root_id::int as root_id,
-        greatest(root.deliveries - root.returned - root.invoiced, 0)::numeric(14, 3)::text as root_left
-      from dn
-      join roots r on r.line_id = dn.line_id
-      join totals own on own.top_id = dn.line_id
-      join totals root on root.top_id = r.root_id
-      where root.deliveries - root.returned - root.invoiced > 0
-        and dn.quantity - own.returned - own.invoiced > 0`,
+      tops(top_id) as (select distinct node_id from anc),
+      ${SUBTREE_TOTALS},
+      cap as (
+        select t.top_id,
+          case
+            when d.type = 'invoice' and d.status in ${COUNTING}
+              then (t.deliveries - t.returned) - (t.invoiced + t.pending_credited)
+            else i.quantity - (t.invoiced + t.pending_credited) - t.returned
+          end as capacity
+        from totals t
+        join ${documentItems} i on i.id = t.top_id
+        join ${documents} d on d.id = i.document_id
+      )
+      select a.line_id::int as line_id, dn.document_id::int as document_id,
+        max(case when a.parent_id is null then a.node_id end)::int as root_id
+      from anc a
+      join dn on dn.line_id = a.line_id
+      join cap on cap.top_id = a.node_id
+      group by a.line_id, dn.document_id
+      having min(cap.capacity) > 0`,
   );
-  if (rows.length === 0) return [];
+  if (candidates.length === 0) return [];
 
-  // Assign what each root line has not invoiced to its delivery-note lines, newest first.
-  const notInvoiced = new Map<number, string>();
-  const byRoot = new Map<number, typeof rows>();
-  for (const row of rows) byRoot.set(row.root_id, [...(byRoot.get(row.root_id) ?? []), row]);
-  for (const group of byRoot.values()) {
-    let left = toDecimal(group[0]!.root_left);
-    for (const row of [...group].sort((a, b) => b.document_id - a.document_id || b.line_id - a.line_id)) {
-      if (left.lessThanOrEqualTo(0)) break;
-      const own = toDecimal(row.own);
-      const take = own.lessThan(left) ? own : left;
-      notInvoiced.set(row.line_id, toQuantityString(take));
-      left = left.minus(take);
-    }
+  // Every item of the candidates' chains (the roots and all their descendants).
+  const rootIds = [...new Set(candidates.map((row) => row.root_id))];
+  const chainRows = await rowsOf<{
+    id: number;
+    origin_item_id: number | null;
+    document_id: number;
+    type: ChainItem["documentType"];
+    status: ChainItem["documentStatus"];
+    quantity: string;
+    returns_goods: boolean;
+    is_stockpile: boolean;
+    root_id: number;
+  }>(
+    db,
+    sql`with recursive
+      sub(root_id, node_id) as (
+        select i.id, i.id from ${documentItems} i
+        where i.id in (${sql.join(rootIds.map((id) => sql`${id}`), sql`, `)})
+        union
+        select s.root_id, ch.id from sub s join ${documentItems} ch on ch.origin_item_id = s.node_id
+      )
+      select i.id::int as id, i.origin_item_id::int as origin_item_id,
+        i.document_id::int as document_id, d.type, d.status, i.quantity::text as quantity,
+        d.returns_goods, d.is_stockpile, s.root_id::int as root_id
+      from sub s
+      join ${documentItems} i on i.id = s.node_id
+      join ${documents} d on d.id = i.document_id`,
+  );
+  const chains = new Map<number, ChainItem[]>();
+  for (const row of chainRows) {
+    const list = chains.get(row.root_id) ?? [];
+    list.push({
+      id: row.id,
+      originItemId: row.origin_item_id,
+      documentId: row.document_id,
+      documentType: row.type,
+      documentStatus: row.status,
+      quantity: row.quantity,
+      returnsGoods: row.returns_goods,
+      isStockpile: row.is_stockpile,
+    });
+    chains.set(row.root_id, list);
   }
 
-  const noteIds = [...new Set(rows.filter((row) => notInvoiced.has(row.line_id)).map((row) => row.document_id))];
+  // Per chain, its delivery-note lines newest first (the chain does not say which delivery an
+  // invoice of the quote covers, so what is left goes to the newest deliveries).
+  const notInvoiced = new Map<number, string>();
+  const byRoot = new Map<number, typeof candidates>();
+  for (const row of candidates) byRoot.set(row.root_id, [...(byRoot.get(row.root_id) ?? []), row]);
+  for (const [rootId, group] of byRoot) {
+    const ordered = [...group].sort(
+      (a, b) => b.document_id - a.document_id || b.line_id - a.line_id,
+    );
+    const allocated = allocateInvoiceable(
+      chains.get(rootId) ?? [],
+      ordered.map((row) => row.line_id),
+    );
+    for (const [lineId, left] of allocated) notInvoiced.set(lineId, toQuantityString(left));
+  }
+
+  const noteIds = [...new Set(candidates.filter((row) => notInvoiced.has(row.line_id)).map((row) => row.document_id))];
+  if (noteIds.length === 0) return [];
   const origin = alias(documents, "origin");
   const headers = await db
     .select({

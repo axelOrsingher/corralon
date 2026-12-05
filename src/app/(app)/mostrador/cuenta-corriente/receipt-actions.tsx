@@ -5,7 +5,9 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { FormField } from "@/components/form/field";
+import { Kbd } from "@/components/documents/kbd";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { formatMoney, toDecimal } from "@/domain/money";
 import { allocateOldestFirst, assertApplicationsWithin } from "@/domain/payments";
@@ -114,9 +116,13 @@ export function ApplyBalanceForm({
   );
 }
 
-/** "Anular recibo" with a required reason. */
+/**
+ * "Anular recibo": a button that opens a confirmation with the required reason (T21). Nothing
+ * happens until the reason is typed and the dialog confirmed.
+ */
 export function VoidReceiptForm({ receiptId }: { receiptId: number }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -128,6 +134,7 @@ export function VoidReceiptForm({ receiptId }: { receiptId: number }) {
       const result = await voidReceiptAction(receiptId, reason);
       if (result.ok) {
         toast.success(t("account.receipt.void.done"));
+        setOpen(false);
         router.refresh();
       } else {
         setError(result.error);
@@ -136,29 +143,57 @@ export function VoidReceiptForm({ receiptId }: { receiptId: number }) {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
-      <p className="text-sm text-muted-foreground">{t("account.receipt.void.hint")}</p>
-      <FormField htmlFor="void-reason" label={t("account.receipt.void.reason")}>
-        <Input
-          id="void-reason"
-          value={reason}
-          maxLength={500}
-          placeholder={t("account.receipt.void.reasonPlaceholder")}
-          aria-invalid={error ? true : undefined}
-          disabled={pending}
-          onChange={(event) => setReason(event.target.value)}
-        />
-      </FormField>
-      {error ? (
-        <p role="alert" className="text-sm font-medium text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <div>
-        <Button type="submit" variant="destructive" disabled={pending}>
-          {pending ? t("account.receipt.void.submitting") : t("account.receipt.void.submit")}
+    <>
+      <div className="flex flex-col items-start gap-2">
+        <p className="text-sm text-muted-foreground">{t("account.receipt.void.hint")}</p>
+        <Button
+          type="button"
+          variant="outline"
+          className="text-destructive"
+          onClick={() => {
+            setError(null);
+            setOpen(true);
+          }}
+        >
+          {t("account.receipt.void.submit")}
         </Button>
       </div>
-    </form>
+      <Dialog open={open} onOpenChange={(next) => (next || pending ? null : setOpen(false))}>
+        <DialogContent className="sm:max-w-md">
+          <form onSubmit={submit} className="flex flex-col gap-3" noValidate>
+            <DialogHeader>
+              <DialogTitle className="text-lg">{t("account.receipt.void.confirmTitle")}</DialogTitle>
+              <DialogDescription>{t("account.receipt.void.hint")}</DialogDescription>
+            </DialogHeader>
+            <FormField htmlFor="void-reason" label={t("account.receipt.void.reason")}>
+              <Input
+                id="void-reason"
+                autoFocus
+                value={reason}
+                maxLength={500}
+                placeholder={t("account.receipt.void.reasonPlaceholder")}
+                aria-invalid={error ? true : undefined}
+                disabled={pending}
+                onChange={(event) => setReason(event.target.value)}
+              />
+            </FormField>
+            {error ? (
+              <p role="alert" className="text-sm font-medium text-destructive">
+                {error}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="ghost" disabled={pending} onClick={() => setOpen(false)}>
+                {t("counter.actions.cancel")} <Kbd>Esc</Kbd>
+              </Button>
+              <Button type="submit" variant="destructive" disabled={pending}>
+                {pending ? t("account.receipt.void.submitting") : t("account.receipt.void.submit")}
+                <Kbd>Enter</Kbd>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

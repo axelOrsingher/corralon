@@ -10,6 +10,7 @@ import {
   canAddArticle,
   customerEnterDecision,
   editorCommandFor,
+  formatTypedPrice,
   entryFlushDecision,
   nearestNetForGross,
   readQuantity,
@@ -255,11 +256,23 @@ describe("keyboard intents", () => {
     expect(editorCommandFor(key("c", { altKey: true }))).toBe("focus_customer");
     expect(editorCommandFor(key("A", { altKey: true }))).toBe("focus_article");
     expect(editorCommandFor(key("o", { altKey: true }))).toBe("focus_notes");
+    expect(editorCommandFor(key("z", { altKey: true }))).toBe("undo_discard");
     for (const browserKey of ["F3", "F5", "F6", "F7", "F11", "F12", "Enter", "a"]) {
       expect(editorCommandFor(key(browserKey))).toBeNull();
     }
     expect(editorCommandFor(key("F4", { ctrlKey: true }))).toBeNull();
     expect(editorCommandFor(key("d", { altKey: true }))).toBeNull();
+  });
+
+  it("formats a typed unit price once the cell is left, without changing its value (T21)", () => {
+    expect(formatTypedPrice("48000")).toBe("48.000,00");
+    expect(formatTypedPrice("48000,5")).toBe("48.000,50");
+    expect(formatTypedPrice("1.250,75")).toBe("1.250,75");
+    expect(formatTypedPrice("48.000,00")).toBe("48.000,00");
+    // Not a valid price (or more decimals than a price has): left as typed, the line shows why.
+    expect(formatTypedPrice("abc")).toBe("abc");
+    expect(formatTypedPrice("10,125")).toBe("10,125");
+    expect(formatTypedPrice("-5")).toBe("-5");
   });
 
   it("moves the dropdown highlight with wrap-around", () => {

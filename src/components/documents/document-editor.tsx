@@ -17,6 +17,7 @@ import {
   priceArticlesAction,
   saveQuoteAction,
 } from "@/app/(app)/mostrador/nuevo/actions";
+import { deleteDraftAction } from "@/app/(app)/mostrador/comprobantes/actions";
 import { EDITOR_PATH, editorPath } from "@/app/(app)/mostrador/comprobantes/paths";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -48,6 +49,7 @@ import { InvoiceDialog, type InvoiceDialogValues } from "./invoice-dialog";
 import { ItemEntry, type ItemEntryHandle } from "./item-entry";
 import { Kbd } from "./kbd";
 import { LinesTable, rowElementId } from "./lines-table";
+import { editorScreen } from "./origin-lines";
 import { type RequestSlot, lockedValuesFor, markUncertain, slotForSubmit, stableKey } from "./request-slot";
 import { ShortcutsHelp } from "./shortcuts-help";
 import { TotalsPanel } from "./totals-panel";
@@ -148,6 +150,8 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
   const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [deliveryError, setDeliveryError] = useState<string | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [deleteDraftOpen, setDeleteDraftOpen] = useState(false);
+  const [deleteDraftError, setDeleteDraftError] = useState<string | null>(null);
   const [delivered, setDelivered] = useState<DeliveredMark>(null);
   const invoiceSlot = useRef<RequestSlot<InvoiceDialogValues> | null>(null);
   const deliverySlot = useRef<RequestSlot<true> | null>(null);
@@ -163,7 +167,7 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
   const canInvoice = !isOrigin || origin?.target === "invoice";
   const canDeliver = !isOrigin || origin?.target === "delivery_note";
   const canQuote = !isOrigin;
-  const dialogOpen = invoiceOpen || deliveryOpen || helpOpen;
+  const dialogOpen = invoiceOpen || deliveryOpen || helpOpen || deleteDraftOpen;
   const storageKey = cartContextKey({ originId: origin?.id ?? null, draftId });
   const unsaved = hasUnsavedWork(state, notes);
 
@@ -486,39 +490,79 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
     return true;
   }
 
-  /** "Descartar": empties the editor, with "deshacer" for a few seconds. */
-  function discard() {
-    if (isOrigin || busyRef.current) return;
-    if (!hasUnsavedWork(stateRef.current, notes) && draftId === null) return;
-    const snapshot = { state: stateRef.current, notes, draftId, customer, delivered };
+  /** Empties the editor (cart, notes, entry line and its hints) and leaves the draft URL. */
+  function clearEditor() {
     dispatch({ type: "replace", state: initialEditorState({ convention: conventionFor(customer.invoiceLetter) }) });
     setNotes("");
     setDelivered(null);
     setMessage(null);
+    entryRef.current?.clear();
     invoiceSlot.current = null;
     deliverySlot.current = null;
     if (draftId !== null) {
       setDraftId(null);
       window.history.replaceState(null, "", EDITOR_PATH);
     }
+  }
+
+  /** The "Deshacer" of the last discard, while its toast is up (also Alt+Z). */
+  const undoDiscardRef = useRef<{ run: () => void; toastId: string | number } | null>(null);
+
+  /**
+   * "Descartar": empties the editor, with "deshacer" for a few seconds (button in the toast or
+   * Alt+Z). A saved draft is NOT deleted: the editor only lets go of it ("Descartar cambios, el
+   * borrador queda guardado"); "Eliminar borrador" deletes it (DECISIONES 89).
+   */
+  function discard() {
+    if (isOrigin || busyRef.current) return;
+    if (!hasUnsavedWork(stateRef.current, notes) && draftId === null) return;
+    const snapshot = { state: stateRef.current, notes, draftId, customer, delivered };
+    clearEditor();
     focusSearch();
-    toast(t("counter.discarded"), {
+    const undo = () => {
+      const current = undoDiscardRef.current;
+      if (current === null) return;
+      undoDiscardRef.current = null;
+      toast.dismiss(current.toastId);
+      dispatch({ type: "replace", state: snapshot.state });
+      setNotes(snapshot.notes);
+      setCustomer(snapshot.customer);
+      setDelivered(snapshot.delivered);
+      setDraftId(snapshot.draftId);
+      if (snapshot.draftId !== null) {
+        window.history.replaceState(null, "", editorPath({ draftId: snapshot.draftId }));
+      }
+      focusSearch();
+    };
+    const toastId = toast(t(snapshot.draftId !== null ? "counter.discardedDraftKept" : "counter.discarded"), {
       duration: UNDO_DISCARD_MS,
-      action: {
-        label: t("counter.undoDiscard"),
-        onClick: () => {
-          dispatch({ type: "replace", state: snapshot.state });
-          setNotes(snapshot.notes);
-          setCustomer(snapshot.customer);
-          setDelivered(snapshot.delivered);
-          setDraftId(snapshot.draftId);
-          if (snapshot.draftId !== null) {
-            window.history.replaceState(null, "", editorPath({ draftId: snapshot.draftId }));
-          }
-          focusSearch();
-        },
-      },
+      action: { label: t("counter.undoDiscardWithKey", { key: EDITOR_SHORTCUTS.undo_discard }), onClick: undo },
     });
+    undoDiscardRef.current = { run: undo, toastId };
+    window.setTimeout(() => {
+      if (undoDiscardRef.current?.toastId === toastId) undoDiscardRef.current = null;
+    }, UNDO_DISCARD_MS);
+  }
+
+  /** "Eliminar borrador": deletes the saved draft after a confirmation (no undo after it). */
+  async function confirmDeleteDraft() {
+    if (draftId === null || !startBusy()) return;
+    setDeleteDraftError(null);
+    try {
+      const response = await deleteDraftAction(draftId);
+      if (!response.ok) {
+        setDeleteDraftError(response.error);
+        return;
+      }
+      setDeleteDraftOpen(false);
+      clearEditor();
+      toast.success(t("documents.done.deleted"));
+      focusSearch();
+    } catch {
+      setDeleteDraftError(t("counter.errors.network"));
+    } finally {
+      endBusy();
+    }
   }
 
   const runCommand = (command: EditorCommand) => {
@@ -537,6 +581,9 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
         return;
       case "discard":
         discard();
+        return;
+      case "undo_discard":
+        undoDiscardRef.current?.run();
         return;
       case "save_draft":
         void saveQuote(false);
@@ -576,6 +623,28 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [result, dialogOpen]);
+
+  const screen = editorScreen({
+    hasResult: result !== null,
+    mode: initial.mode,
+    initialLines: initial.lines.length,
+    cartLines: state.lines.length,
+  });
+  if (screen === "nothing_left") {
+    return (
+      <main className="flex w-full max-w-3xl flex-1 flex-col gap-4 p-4 md:p-8">
+        <h1 className="text-2xl font-semibold tracking-tight">{t("nav.items.newDocument")}</h1>
+        <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {t("domainErrors.nothing_left_to_convert")}
+        </p>
+        <div>
+          <Link href={origin?.href ?? EDITOR_PATH} className={buttonVariants({ variant: "outline", size: "lg" })}>
+            {t("counter.back")}
+          </Link>
+        </div>
+      </main>
+    );
+  }
 
   if (result !== null) {
     return (
@@ -718,9 +787,23 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
               aria-keyshortcuts="Alt+Delete"
             >
               <Eraser aria-hidden="true" />
-              {t("counter.actions.discard")}
+              {draftId !== null ? t("counter.actions.discardChanges") : t("counter.actions.discard")}
               <Kbd>{EDITOR_SHORTCUTS.discard}</Kbd>
             </Button>
+            {draftId !== null ? (
+              <Button
+                variant="ghost"
+                size="lg"
+                className="text-destructive"
+                disabled={busy}
+                onClick={() => {
+                  setDeleteDraftError(null);
+                  setDeleteDraftOpen(true);
+                }}
+              >
+                {t("counter.actions.deleteDraft")}
+              </Button>
+            ) : null}
           </>
         ) : null}
         <span className="flex-1" />
@@ -786,6 +869,36 @@ function EditorBody({ initial, onNew, restore }: { initial: EditorInitial; onNew
         </DialogContent>
       </Dialog>
 
+      <Dialog open={deleteDraftOpen} onOpenChange={(next) => (next || busyRef.current ? null : setDeleteDraftOpen(false))}>
+        <DialogContent className="sm:max-w-md">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void confirmDeleteDraft();
+            }}
+            className="flex flex-col gap-4"
+          >
+            <DialogHeader>
+              <DialogTitle className="text-lg">{t("documents.confirm.deleteTitle")}</DialogTitle>
+              <DialogDescription>{t("counter.deleteDraftBody")}</DialogDescription>
+            </DialogHeader>
+            {deleteDraftError ? (
+              <p role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm font-medium text-destructive">
+                {deleteDraftError}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setDeleteDraftOpen(false)}>
+                {t("counter.actions.cancel")} <Kbd>Esc</Kbd>
+              </Button>
+              <Button type="submit" variant="destructive" size="lg" disabled={busy} autoFocus>
+                {t("counter.actions.deleteDraft")} <Kbd>Enter</Kbd>
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} />
     </main>
   );
@@ -826,6 +939,7 @@ function ResultView({
           notices: outcome.notices,
           warnings: view.warnings,
           goodsLeftLabel: ifRejected.kind === "invoice_delivery_note" ? ifRejected.label : null,
+          createdLinks: view.createdLinks,
         }}
         primary={{
           label: t("counter.result.new"),

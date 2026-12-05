@@ -11,10 +11,49 @@ import type {
   PaymentTerm,
   VatCondition,
 } from "@/domain/types";
-import { articles, customers, documentItems, documents, units, users } from "@/server/db/schema";
+import {
+  articles,
+  auditLog,
+  customers,
+  documentAuthorizationAttempts,
+  documentItems,
+  documents,
+  units,
+  users,
+} from "@/server/db/schema";
 import type { Db } from "@/server/db/types";
 
 import { escapeLike, foldedContains, numericTerm, searchTerms } from "../search";
+
+/** Who voided a document, when and why (from its `void` audit row). */
+export interface VoidInfo {
+  /** The reason typed by the user; `arca_rejected` when ARCA rejected it; null if none was kept. */
+  reason: string | null;
+  /** Null for the system (an automatic CAE retry). */
+  userName: string | null;
+  at: Date;
+}
+
+/**
+ * The `void` audit row of a document, or null when it was never voided (or the row is missing).
+ * Read-only; for the detail page of a voided document (T21).
+ */
+export async function getVoidInfo(db: Db, documentId: number): Promise<VoidInfo | null> {
+  const [row] = await db
+    .select({ data: auditLog.data, userName: users.name, at: auditLog.createdAt })
+    .from(auditLog)
+    .leftJoin(users, eq(users.id, auditLog.userId))
+    .where(and(eq(auditLog.entity, "documents"), eq(auditLog.entityId, documentId), eq(auditLog.action, "void")))
+    .orderBy(desc(auditLog.id))
+    .limit(1);
+  if (row === undefined) return null;
+  const data = row.data as { reason?: unknown } | null;
+  return {
+    reason: typeof data?.reason === "string" && data.reason.trim() !== "" ? data.reason : null,
+    userName: row.userName,
+    at: row.at,
+  };
+}
 
 export const DOCUMENTS_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
@@ -260,9 +299,14 @@ export async function listDocuments(
   const pageCount = Math.max(Math.ceil(total / pageSize), 1);
   const page = Math.min(Math.max(Math.trunc(filters.page ?? 1) || 1, 1), pageCount);
 
+  // Newest first: business date, then when it was issued — for a fiscal document the attempt
+  // that got its CAE (a pending invoice retried today sorts by its authorization, not by when it
+  // was first saved), otherwise its creation — then id (T21).
+  const issuedAt = sql`coalesce((select max(a.created_at) from ${documentAuthorizationAttempts} a
+    where a.document_id = ${documents.id} and a.cae is not null), ${documents.createdAt})`;
   const rows = await summaries(db)
     .where(where)
-    .orderBy(desc(documents.date), desc(documents.id))
+    .orderBy(desc(documents.date), desc(issuedAt), desc(documents.id))
     .limit(pageSize)
     .offset((page - 1) * pageSize);
 

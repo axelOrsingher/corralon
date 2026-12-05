@@ -22,6 +22,7 @@ import { formatCuit, isValidCuit } from "@/domain/tax-id";
 import { formatDocNumber } from "@/domain/customer";
 import { UNIT_CODES } from "@/domain/import/types";
 import { es, t, type TranslationKey } from "@/i18n/es";
+import { unitName } from "@/lib/units";
 
 import { PDF_FONT_FAMILY, registerPdfFonts, sanitizePdfText } from "./fonts";
 import { breakAnywhere } from "./text";
@@ -357,6 +358,12 @@ function CustomerBlock({ data }: { data: PrintableDocument }) {
             label={t("pdf.customer.vatCondition")}
             value={t(`customers.vatConditions.${customer.vatCondition}`)}
           />
+          {data.saleCondition ? (
+            <Field
+              label={t("pdf.customer.saleCondition")}
+              value={t(`arca.paymentTerms.${data.saleCondition}`)}
+            />
+          ) : null}
         </View>
       </View>
     </View>
@@ -585,7 +592,7 @@ function StockpileBalance({ data }: { data: PrintableDocument }) {
             code: line.code,
             description: line.description,
             quantity: formatQuantity(line.pending),
-            unit: unitText(line.unitCode),
+            unit: unitName(line.unitCode, line.pending),
           })}
         </Text>
       ))}

@@ -1,7 +1,7 @@
 import { ChevronRightIcon } from "lucide-react";
 import Link from "next/link";
 
-import { unitText } from "@/components/documents/units";
+import { unitName } from "@/lib/units";
 import { WarehousePager } from "@/components/warehouse/pager";
 import { WarehouseSearchBox } from "@/components/warehouse/search-box";
 import { formatQuantity, toDecimal } from "@/domain/money";
@@ -82,7 +82,7 @@ export default async function WarehouseStockPage({ searchParams }: PageProps<"/d
           {result.rows.map((row) => {
             const negative = toDecimal(row.stock).isNegative();
             const committed = toDecimal(row.committed).greaterThan(0);
-            const unit = unitText(row.unitCode);
+            const unit = unitName(row.unitCode, row.stock);
             return (
               <li key={row.articleId}>
                 <Link

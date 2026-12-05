@@ -1,10 +1,10 @@
 # Estado del proyecto
 
-**Última actualización: 2026-11-30.** Este archivo dice dónde estamos y qué falta. Se actualiza en el mismo commit que cada cambio (ver "Cómo trabajar" en `CLAUDE.md`). Si algo de acá no coincide con el código, el código manda y este archivo está desactualizado: corregilo.
+**Última actualización: 2026-12-05.** Este archivo dice dónde estamos y qué falta. Se actualiza en el mismo commit que cada cambio (ver "Cómo trabajar" en `CLAUDE.md`). Si algo de acá no coincide con el código, el código manda y este archivo está desactualizado: corregilo.
 
 ## En una frase
 
-La demo del MVP (Vuelta 1) está casi completa: 20 de 21 tareas cerradas y en `main`. Falta la recorrida final en el navegador. Todavía **no hubo relevamiento con el cliente**: todo lo marcado "a confirmar" sigue abierto.
+La demo del MVP (Vuelta 1) está completa: 21 de 21 tareas del plan cerradas (la última, T21, recorrida final y docs, se cierra con el commit de sus correcciones y de la revisión). Todavía **no hubo relevamiento con el cliente**: todo lo marcado "a confirmar" sigue abierto.
 
 ## Cómo levantarlo
 
@@ -61,18 +61,22 @@ El detalle por feature, con ✅ en lo terminado, está en `docs/FEATURES.md`.
 
 **Datos de la demo.** `pnpm db:seed` carga 310 artículos, 5 proveedores, 3 listas, 40 clientes y dos meses de operación simulada creada a través de los servicios reales: unos 1.670 comprobantes (alrededor de 550 facturas, 570 remitos, 515 recibos, 7 notas de crédito), 3 facturas pendientes de CAE y 1 rechazada para mostrar el reintento, 17 clientes con deuda, 6 acopios con entregas parciales y un artículo con faltante. Usa la fecha del día, así que los comprobantes cambian de un día para otro (`DECISIONES.md` 85 y 86).
 
-## Qué falta para cerrar la Vuelta 1
+## Cierre de la Vuelta 1
 
-| Tarea | Estado | Qué queda |
+| Tarea | Estado | Qué quedó |
 |---|---|---|
-| T21 — recorrida final y docs | En curso | Recorrer toda la demo en un navegador y corregir lo que aparezca. |
+| T21 — recorrida final y docs | Hecha | Se recorrió la demo en un navegador y se corrigió lo encontrado (`DECISIONES.md` 87–92). La revisión independiente encontró que la regla de "volver a facturar" después de una nota de crédito estaba mal en los dos sentidos; se reescribió en un solo lugar (`DECISIONES.md` 87) y las listas usan la misma regla que el detalle. |
+
+**Verificado en el navegador durante la recorrida (2026-11-30):** presupuesto de 6 renglones → F4 en el detalle → F4 en el editor → factura de contado con entrega: el resultado completo queda en pantalla con links al recibo y al remito (antes lo tapaba "No queda nada…"); NC parcial con devolución sobre esa factura (Alt+N): el remito muestra "Facturado" completo, no ofrece "Facturar" y no aparece en "remitos sin facturar"; detalle de una factura de acopio con retirado / acreditable / reservado; filtros que se actualizan al navegar (ventas "Últimos 60 días", comprobantes "Ver pendientes"); deudores sin scroll horizontal; navegación por links entre las tres áreas sin el aviso de Next de datos sin `Suspense` (ni en el log del servidor ni en la consola); primer login con build de producción: 1,4 s hasta `/mostrador` (el "Cargando…" largo era la compilación de `next dev`).
 
 **Sin verificar en un navegador real** (lo cubren tests, pero nadie lo vio en pantalla después de sus últimas correcciones):
 
-- Mostrador: venta de 5 ítems solo con teclado, pregunta de cantidad ambigua (`1.250`), recuperación del carrito al recargar, nota de crédito sobre una factura de acopio.
-- Reportes: nunca se abrieron en un navegador; los CSV no se probaron en Excel.
-- Depósito: el bloqueo del formulario tras un error de red y la pantalla de "ya estaba registrado".
-- Si desapareció el aviso de Next sobre datos sin `Suspense` al navegar entre pantallas.
+- Mostrador: "Eliminar borrador" y Alt+Z para deshacer un descarte; pregunta de cantidad ambigua (`1.250`), recuperación del carrito al recargar y formato del precio tipeado al salir de la celda; el foco después de que un formulario de filtros con clave se vuelve a montar.
+- Anular presupuesto y recibo con el diálogo de motivo, y el bloque "Anulado por … el …" del detalle.
+- "Facturar" en el detalle de un remito cuya factura se acreditó sin devolución (regla nueva de la revisión, `DECISIONES.md` 87): verificado con tests y con la página contra la base de la demo, no recorriendo la pantalla.
+- Reportes: los CSV no se probaron en Excel.
+- Depósito: la pantalla después de entregar todo lo que quedaba, el bloqueo del formulario tras un error de red y la pantalla de "ya estaba registrado".
+- Instalar la app como PWA desde Chrome (el manifest y los íconos se sirven sin login; no se probó el diálogo de instalación).
 
 ## Limitaciones conocidas
 
@@ -81,9 +85,11 @@ Cosas que funcionan distinto de lo ideal y están decididas así por ahora. El n
 - **Precio final exacto (83).** Los precios se guardan sin IVA con 2 decimales, así que un precio final tipeado no siempre se representa exacto: $100 queda en $99,99, y en 1.000 unidades la factura sale por $99.994,40. Solo afecta a precios tipeados a mano en ventas con factura B. Arreglarlo es un cambio de modelo.
 - **Crédito de una nota de crédito sobre factura ya pagada (74).** Se muestra como saldo a favor y se descuenta del próximo cobro, pero no se puede aplicar a una factura puntual.
 - **Saldo inicial sin comprobante (74).** La deuda importada no es un comprobante, así que no se le puede aplicar un cobro explícitamente ni se envejece en el reporte de deudores.
-- **El link al PDF en WhatsApp exige login (63).** Fuera de la red del corralón todavía no sirve.
-- **Sin modo offline ni instalación (15).** La app no funciona sin conexión y todavía no tiene el manifest para instalarla como PWA (estaba previsto en la Vuelta 1 y no se hizo).
+- **El link al PDF en WhatsApp exige login (63).** Fuera de la red del corralón todavía no sirve. Sin `APP_BASE_URL` el mensaje no lleva link y lo dice: informa número, fecha y total y ofrece la copia impresa (92). Los teléfonos fijos se tratan como si tuvieran WhatsApp (decisión de T15): el link se arma igual.
+- **Instalable, sin modo offline (15, 90).** La app tiene manifest e íconos y se puede instalar como PWA, pero no hay service worker: sin conexión no funciona.
+- **Aviso de Turbopack en desarrollo.** Durante la recorrida `next dev` registró una vez un pánico interno de Turbopack ("CJS module can't be async") al recompilar después de muchos cambios seguidos; se recuperó solo en la compilación siguiente. No pasa en `pnpm build`.
 - **El stock puede quedar negativo (64).** El remito avisa y no bloquea.
+- **Devoluciones cruzadas (87).** Una devolución se controla contra lo entregado en toda la línea, no contra un remito puntual: mercadería entregada por un remito del presupuesto se puede devolver con la NC de otra factura del mismo presupuesto mientras ese remito también se factura. Cerrarlo exige atar cada devolución a un remito.
 - **Sesión (35).** Desactivar un usuario surte efecto cuando vence su sesión (hasta 12 h); no hay límite de intentos de login.
 - **ARCA real sin probar.** El cliente de WSAA + WSFE está escrito y apagado; nunca se probó contra ARCA porque no hay certificado. `docs/ARCA.md` lista lo que no se pudo verificar.
 

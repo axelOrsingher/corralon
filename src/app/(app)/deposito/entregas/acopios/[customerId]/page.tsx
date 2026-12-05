@@ -2,10 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { StockpileDeliveryForm } from "@/components/stockpiles/delivery-form";
-import { unitText } from "@/components/documents/units";
 import { formatIsoDate } from "@/domain/dates";
 import { formatQuantity, toDecimal } from "@/domain/money";
 import { t } from "@/i18n/es";
+import { formatQuantityWithUnit } from "@/lib/units";
 import { parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -64,7 +64,7 @@ export default async function WarehouseStockpilePage({ params }: PageProps<"/dep
                 <div>
                   <dt className="text-muted-foreground">{t("warehouse.stockpiles.pending")}</dt>
                   <dd className="font-semibold tabular-nums">
-                    {formatQuantity(article.pending)} {unitText(article.unitCode)}
+                    {formatQuantityWithUnit(article.pending, article.unitCode)}
                   </dd>
                 </div>
                 <div>
@@ -83,12 +83,11 @@ export default async function WarehouseStockpilePage({ params }: PageProps<"/dep
         </ul>
       )}
 
-      {deliverable.length > 0 ? (
-        <section className={`flex flex-col gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10 ${TOUCH_TARGETS}`}>
-          <h2 className="text-lg font-semibold">{t("warehouse.stockpiles.deliverTitle")}</h2>
-          <StockpileDeliveryForm customerId={customer.id} articles={deliverable} action={deliverStockpileFromWarehouse} />
-        </section>
-      ) : null}
+      {/* Rendered even with nothing left, so the form keeps the result of the last delivery. */}
+      <section className={`flex flex-col gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10 ${TOUCH_TARGETS}`}>
+        <h2 className="text-lg font-semibold">{t("warehouse.stockpiles.deliverTitle")}</h2>
+        <StockpileDeliveryForm customerId={customer.id} articles={deliverable} action={deliverStockpileFromWarehouse} />
+      </section>
     </main>
   );
 }

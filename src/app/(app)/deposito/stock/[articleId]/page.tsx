@@ -2,12 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { DocumentStatusBadge } from "@/components/documents/status-badge";
-import { unitText } from "@/components/documents/units";
 import { WarehousePager } from "@/components/warehouse/pager";
 import { documentPdfPath } from "@/domain/document-pdf";
 import { formatQuantity, toDecimal } from "@/domain/money";
 import type { KardexKind } from "@/domain/warehouse";
 import { t } from "@/i18n/es";
+import { unitName } from "@/lib/units";
 import { firstValue, parseRouteId } from "@/lib/params";
 import { cn } from "@/lib/utils";
 import { requireArea } from "@/server/auth/session";
@@ -28,7 +28,6 @@ export default async function WarehouseKardexPage({ params, searchParams }: Page
   const kardex = id === null ? null : await getWarehouseKardex(getDb(), id, { page });
   if (id === null || kardex === null) notFound();
   const { article, movements } = kardex;
-  const unit = unitText(article.unitCode);
   const committed = toDecimal(article.committed).greaterThan(0);
 
   return (
@@ -51,7 +50,7 @@ export default async function WarehouseKardexPage({ params, searchParams }: Page
         <div className="min-w-0">
           <dt className="text-sm text-muted-foreground">{t("warehouse.stock.stock")}</dt>
           <dd className={cn("text-2xl font-semibold break-words tabular-nums", toDecimal(article.stock).isNegative() && "text-destructive")}>
-            {formatQuantity(article.stock)} <span className="text-sm font-normal text-muted-foreground">{unit}</span>
+            {formatQuantity(article.stock)} <span className="text-sm font-normal text-muted-foreground">{unitName(article.unitCode, article.stock)}</span>
           </dd>
         </div>
         {committed ? (

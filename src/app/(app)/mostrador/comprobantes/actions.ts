@@ -121,18 +121,19 @@ export async function issueDraftAction(documentId: number): Promise<ActionResult
   }
 }
 
-/** Voids a quote (draft or issued). Nothing is deleted. */
-export async function voidQuoteAction(documentId: number): Promise<SimpleActionResult> {
+/** Voids a quote (draft or issued) with a reason (required, kept in the audit). Nothing is deleted. */
+export async function voidQuoteAction(documentId: number, reason: string): Promise<SimpleActionResult> {
   const user = await requireArea("counter");
   const id = idSchema.safeParse(documentId);
-  if (!id.success) return invalidInput();
+  const text = z.string().max(2000).safeParse(reason);
+  if (!id.success || !text.success) return invalidInput();
   const db = getDb();
   try {
     const document = await getDocument(db, id.data);
     if (document === null || document.type !== "quote") {
       return { ok: false, error: t("documents.errors.onlyQuotes") };
     }
-    await voidDocument(db, id.data, { userId: user.id });
+    await voidDocument(db, id.data, { userId: user.id }, text.data);
     revalidateAfterCommit([]);
     return { ok: true };
   } catch (error) {

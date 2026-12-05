@@ -173,7 +173,7 @@ describe("authorization", () => {
       () => retryPendingAction(1),
       () => creditNoteAction({ invoiceId: 1, returnsGoods: false, reason: "x", clientRequestId: requestId() }),
       () => creditNotePreviewAction({ invoiceId: 1 }),
-      () => voidQuoteAction(1),
+      () => voidQuoteAction(1, "motivo"),
       () => searchCustomersAction("consumidor"),
       () => priceArticlesAction(genericId, [articleA]),
       () => issueDraftAction(1),
@@ -426,8 +426,12 @@ describe("quote -> invoice -> delivery note -> credit note", () => {
   it("voids only quotes from the detail's generic void", async () => {
     const quote = await saveQuoteAction({ customerId: genericId, items: items(), issue: true });
     if (!quote.ok) throw new Error(quote.error);
-    expect(await voidQuoteAction(quote.quote.id)).toEqual({ ok: true });
-    expect(await voidQuoteAction(quote.quote.id)).toEqual({
+    expect(await voidQuoteAction(quote.quote.id, "  ")).toEqual({
+      ok: false,
+      error: t("domainErrors.void_reason_required"),
+    });
+    expect(await voidQuoteAction(quote.quote.id, "El cliente no compra")).toEqual({ ok: true });
+    expect(await voidQuoteAction(quote.quote.id, "otra vez")).toEqual({
       ok: false,
       error: t("domainErrors.invalid_status_transition"),
     });

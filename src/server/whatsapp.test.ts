@@ -18,6 +18,7 @@ const INVOICE: WhatsAppSource = {
   number: 123,
   status: "authorized",
   total: "225.51",
+  date: "2026-11-30",
   customer: { legalName: "Martínez, Juan Pablo", phone: "0249 15 412-3456" },
 };
 
@@ -35,7 +36,7 @@ describe("buildDocumentWhatsAppMessage", () => {
     ).toBe(
       [
         "¡Hola, Martínez, Juan Pablo!",
-        "Te enviamos la factura B 0003-00000123 por un total de $ 225,51.",
+        "Te enviamos la factura B 0003-00000123 por un total de $\u00a0225,51.",
         "Podés verlo acá: https://app.example.com/documentos/42/pdf",
         "Saludos,",
         "Corralón Las Sierras S.A.",
@@ -43,12 +44,19 @@ describe("buildDocumentWhatsAppMessage", () => {
     );
   });
 
+  it("without a PDF link it informs instead of 'sending' (T21)", () => {
+    const message = buildDocumentWhatsAppMessage(INVOICE, { pdfUrl: null });
+    expect(message).not.toContain("Te enviamos");
+    expect(message).toContain("Te informamos que emitimos la factura B 0003-00000123 del 30/11/2026 por un total de $ 225,51.");
+    expect(message).toContain("pedilo en el mostrador");
+  });
+
   it("has a text per document type", () => {
     const quote = buildDocumentWhatsAppMessage(
       { ...INVOICE, type: "quote", letter: "X", status: "issued" },
       { pdfUrl: null },
     );
-    expect(quote).toContain("el presupuesto 0003-00000123 por un total de $ 225,51");
+    expect(quote).toContain("el presupuesto 0003-00000123 del 30/11/2026 por un total de $\u00a0225,51");
     expect(quote).toContain("válidos por 7 días");
     expect(quote).not.toContain("Podés verlo");
 

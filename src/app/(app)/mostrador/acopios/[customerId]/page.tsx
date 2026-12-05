@@ -18,6 +18,7 @@ import { formatIsoDate } from "@/domain/dates";
 import { documentPdfPath } from "@/domain/document-pdf";
 import { formatQuantity, toDecimal } from "@/domain/money";
 import { t } from "@/i18n/es";
+import { formatQuantityWithUnit } from "@/lib/units";
 import { parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -112,7 +113,7 @@ export default async function CustomerStockpilePage({ params }: PageProps<"/most
                         )}
                       </p>
                       <p className="text-lg font-semibold tabular-nums">
-                        {formatQuantity(article.pending)}{" "}
+                        {formatQuantityWithUnit(article.pending, article.unitCode)}{" "}
                         <span className="text-sm font-normal text-muted-foreground">{t("stockpiles.detail.columns.pending")}</span>
                       </p>
                     </div>
@@ -167,11 +168,8 @@ export default async function CustomerStockpilePage({ params }: PageProps<"/most
             <CardTitle>{t("stockpiles.deliver.title")}</CardTitle>
           </CardHeader>
           <CardContent>
-            {deliverable.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("stockpiles.detail.nothing")}</p>
-            ) : (
-              <StockpileDeliveryForm customerId={customer.id} articles={deliverable} action={deliverStockpileFromCounter} />
-            )}
+            {/* Rendered even with nothing left: the form says so and keeps its last result. */}
+            <StockpileDeliveryForm customerId={customer.id} articles={deliverable} action={deliverStockpileFromCounter} />
           </CardContent>
         </Card>
       </div>

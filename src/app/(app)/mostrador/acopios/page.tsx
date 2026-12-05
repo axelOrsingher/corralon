@@ -17,6 +17,7 @@ import { formatDocNumber } from "@/domain/customer";
 import { formatIsoDate } from "@/domain/dates";
 import { formatMoney, formatQuantity, toDecimal } from "@/domain/money";
 import { t } from "@/i18n/es";
+import { formatQuantityWithUnit } from "@/lib/units";
 import { firstValue, parseRouteId } from "@/lib/params";
 import { requireArea } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -53,7 +54,7 @@ async function ByCustomer({ query, page }: { query: string; page: number }) {
   };
   return (
     <section className="flex flex-col gap-3">
-      <Form action={STOCKPILES_BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
+      <Form key={query} action={STOCKPILES_BASE_PATH} className="flex flex-wrap items-center gap-2" role="search">
         <Input
           name="q"
           type="search"
@@ -176,9 +177,13 @@ async function ByArticle() {
                 <TableRow key={row.articleId} className={short ? "bg-destructive/5" : undefined}>
                   <TableCell className="tabular-nums">{row.code}</TableCell>
                   <TableCell className="max-w-72 whitespace-normal">{row.description}</TableCell>
-                  <TableCell className="text-right font-medium tabular-nums">{formatQuantity(row.pending)}</TableCell>
+                  <TableCell className="text-right font-medium tabular-nums whitespace-nowrap">
+                    {formatQuantityWithUnit(row.pending, row.unitCode)}
+                  </TableCell>
                   <TableCell className="hidden text-right tabular-nums sm:table-cell">{row.customers}</TableCell>
-                  <TableCell className="text-right tabular-nums">{formatQuantity(row.stock)}</TableCell>
+                  <TableCell className="text-right tabular-nums whitespace-nowrap">
+                    {formatQuantityWithUnit(row.stock, row.unitCode)}
+                  </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {short ? (
                       <Badge variant="destructive">{formatQuantity(row.shortage)}</Badge>

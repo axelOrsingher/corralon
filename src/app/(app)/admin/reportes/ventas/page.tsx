@@ -2,7 +2,7 @@ import Form from "next/form";
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { NativeSelect } from "@/components/form/field";
+import { DateHint, NativeSelect } from "@/components/form/field";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -87,15 +87,21 @@ function PeriodPicker({ view }: { view: SalesView }) {
           ),
         )}
       </div>
-      <Form action={SALES_REPORT_PATH} className="flex flex-wrap items-end gap-2">
+      <Form key={params.toString()} action={SALES_REPORT_PATH} className="flex flex-wrap items-end gap-2">
         <Hidden params={params} except={["periodo", "desde", "hasta"]} />
         <input type="hidden" name="periodo" value={PERIOD_SLUGS.custom} />
         <label className="flex flex-col gap-1 text-sm">
-          {t("reports.period.from")}
+          <span>
+            {t("reports.period.from")}
+            <DateHint />
+          </span>
           <Input type="date" name="desde" required defaultValue={view.period.from} max={view.today} className="h-9 w-40" />
         </label>
         <label className="flex flex-col gap-1 text-sm">
-          {t("reports.period.to")}
+          <span>
+            {t("reports.period.to")}
+            <DateHint />
+          </span>
           <Input type="date" name="hasta" required defaultValue={view.period.to} max={view.today} className="h-9 w-40" />
         </label>
         <Button
@@ -135,7 +141,7 @@ function FiltersForm({ view }: { view: SalesView }) {
   }
   return (
     <section aria-label={t("reports.sales.filters.label")} className="flex flex-col gap-2">
-      <Form action={SALES_REPORT_PATH} className="flex flex-wrap items-center gap-2">
+      <Form key={params.toString()} action={SALES_REPORT_PATH} className="flex flex-wrap items-center gap-2">
         <Hidden params={params} except={["rubro", "proveedor", "vendedor", "acopios", "letra"]} />
         <NativeSelect name="rubro" defaultValue={filters.categoryId ?? ""} aria-label={t("reports.sales.filters.category")} className="w-auto max-w-56">
           <option value="">{t("reports.sales.filters.allCategories")}</option>
@@ -311,8 +317,12 @@ async function ByDay({ view }: { view: ViewBase }) {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {active.map((day) => (
-                  <TableRow key={day.date}>
+                {/* Every day of the period, like the CSV: days without sales show zero, muted (T21). */}
+                {days.map((day) => (
+                  <TableRow
+                    key={day.date}
+                    className={day.invoiceCount > 0 || day.creditNoteCount > 0 ? undefined : "text-muted-foreground"}
+                  >
                     <TableCell className="tabular-nums">{formatIsoDate(day.date)}</TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{formatMoney(day.net)}</TableCell>
                     <TableCell className="hidden text-right tabular-nums md:table-cell">{formatMoney(day.vat)}</TableCell>
@@ -342,7 +352,7 @@ async function ByArticle({ view, search, page }: { view: ViewBase; search: strin
   return (
     <section id="articulos" className="flex scroll-mt-4 flex-col gap-3">
       <SectionHeader title={t("reports.sales.sections.byArticle")} csvHref={csvHref(view, "articulos")} />
-      <Form action={SALES_REPORT_PATH} className="flex flex-wrap items-center gap-2" role="search">
+      <Form key={`${params.toString()}|${search}`} action={SALES_REPORT_PATH} className="flex flex-wrap items-center gap-2" role="search">
         <Hidden params={params} except={["q", "pagina"]} />
         <Input
           name="q"

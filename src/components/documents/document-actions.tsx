@@ -23,10 +23,12 @@ import { formatMoney, formatPercentage, formatQuantity, toDecimal } from "@/doma
 import type { VatBreakdownLine } from "@/domain/totals";
 import type { DocumentStatus, DocumentType } from "@/domain/types";
 import { t } from "@/i18n/es";
+import { formatQuantityWithUnit } from "@/lib/units";
 
+import { DETAIL_SHORTCUT_HELP, DETAIL_SHORTCUTS, detailCommandFor } from "./detail-shortcuts";
 import { formatQuantityText, parseQuantity } from "./editor-state";
+import { ShortcutsHelp } from "./shortcuts-help";
 import { FiscalResult, ShareButtons } from "./fiscal-result";
-import { unitText } from "./units";
 import { Kbd } from "./kbd";
 import type { FiscalOutcome } from "./outcomes";
 import { type RequestSlot, markUncertain, slotForSubmit, stableKey } from "./request-slot";
@@ -111,6 +113,39 @@ export function DocumentActions(props: DocumentActionsProps) {
 
   const isDraft = status === "draft";
   const fiscal = type === "invoice" || type === "credit_note";
+  const [helpOpen, setHelpOpen] = useState(false);
+
+  // Shortcuts of the detail (T21): F4 facturar, F8 remito, Alt+N nota de crédito, F1 / ? help.
+  // Not while a dialog is open (the dialog owns the keyboard then).
+  const keyState = useRef({ props, confirm, helpOpen, pending });
+  useEffect(() => {
+    keyState.current = { props, confirm, helpOpen, pending };
+  });
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const { props: current, confirm: open, helpOpen: helpShown, pending: busy } = keyState.current;
+      if (open !== null || helpShown || busy) return;
+      const target = event.target as HTMLElement | null;
+      const typing = target !== null && target.closest("input, textarea, select") !== null;
+      const command = detailCommandFor(event, typing);
+      if (command === null) return;
+      if (command === "help") {
+        event.preventDefault();
+        setHelpOpen(true);
+      } else if (command === "invoice" && current.invoiceHref) {
+        event.preventDefault();
+        router.push(current.invoiceHref);
+      } else if (command === "delivery_note" && current.deliveryHref) {
+        event.preventDefault();
+        router.push(current.deliveryHref);
+      } else if (command === "credit_note" && current.creditLines.length > 0) {
+        event.preventDefault();
+        setConfirm("credit");
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -142,18 +177,36 @@ export function DocumentActions(props: DocumentActionsProps) {
           </Button>
         ) : null}
         {props.invoiceHref ? (
-          <Link href={props.invoiceHref} className={buttonVariants({ size: "lg" })} autoFocus>
+          <Link
+            href={props.invoiceHref}
+            className={buttonVariants({ size: "lg" })}
+            autoFocus
+            aria-keyshortcuts={DETAIL_SHORTCUTS.invoice}
+          >
             {t("documents.actions.toInvoice")}
+            <Kbd>{DETAIL_SHORTCUTS.invoice}</Kbd>
           </Link>
         ) : null}
         {props.deliveryHref ? (
-          <Link href={props.deliveryHref} className={buttonVariants({ size: "lg", variant: "secondary" })}>
+          <Link
+            href={props.deliveryHref}
+            className={buttonVariants({ size: "lg", variant: "secondary" })}
+            aria-keyshortcuts={DETAIL_SHORTCUTS.delivery_note}
+          >
             {t("documents.actions.toDeliveryNote")}
+            <Kbd>{DETAIL_SHORTCUTS.delivery_note}</Kbd>
           </Link>
         ) : null}
         {props.creditLines.length > 0 ? (
-          <Button size="lg" variant="outline" disabled={pending} onClick={() => setConfirm("credit")}>
+          <Button
+            size="lg"
+            variant="outline"
+            disabled={pending}
+            onClick={() => setConfirm("credit")}
+            aria-keyshortcuts={DETAIL_SHORTCUTS.credit_note}
+          >
             {t("documents.actions.creditNote")}
+            <Kbd>{DETAIL_SHORTCUTS.credit_note}</Kbd>
           </Button>
         ) : null}
         {!isDraft && status !== "voided" && (!fiscal || status === "authorized") ? <ShareButtons links={props.links} /> : null}
@@ -173,7 +226,12 @@ export function DocumentActions(props: DocumentActionsProps) {
             {t("documents.actions.deleteDraft")}
           </Button>
         ) : null}
+        <Button variant="ghost" size="lg" onClick={() => setHelpOpen(true)} aria-keyshortcuts="F1">
+          {t("counter.help.button")}
+          <Kbd>F1</Kbd>
+        </Button>
       </div>
+      <ShortcutsHelp open={helpOpen} onClose={() => setHelpOpen(false)} shortcuts={DETAIL_SHORTCUT_HELP} />
       {type === "delivery_note" && status === "issued" && props.isStockpile ? (
         <p className="text-sm text-muted-foreground">{t("documents.stockpileDeliveryHint")}</p>
       ) : null}
@@ -204,8 +262,21 @@ export function DocumentActions(props: DocumentActionsProps) {
         pending={pending}
         error={error}
         onClose={() => setConfirm(null)}
-        onSubmit={() => run(() => voidQuoteAction(id), t("documents.done.voided"))}
-      />
+        onSubmit={() => run(() => voidQuoteAction(id, reason), t("documents.done.voided"))}
+      >
+        <label htmlFor="void-quote-reason" className="text-sm font-medium">
+          {t("documents.confirm.reason")}
+        </label>
+        <Input
+          id="void-quote-reason"
+          autoFocus
+          required
+          value={reason}
+          maxLength={500}
+          placeholder={t("documents.confirm.reasonPlaceholder")}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </ConfirmDialog>
       <ConfirmDialog
         open={confirm === "void_delivery"}
         title={t("documents.confirm.voidDeliveryTitle")}
@@ -560,7 +631,7 @@ function CreditNoteForm({
                       ) : null}
                     </td>
                     <td className="px-2 py-1.5 text-right tabular-nums">
-                      {formatQuantity(entry.line.creditable)} {unitText(entry.line.unitCode)}
+                      {formatQuantityWithUnit(entry.line.creditable, entry.line.unitCode)}
                     </td>
                     {entry.line.stockpile ? (
                       <>

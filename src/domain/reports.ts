@@ -143,13 +143,22 @@ export function previousPeriod(current: { from: string; to: string }): { from: s
 // ---------------------------------------------------------------------------------------------
 
 /**
+ * Below this share of the current value, the previous period is not a base to compare with
+ * (a period with almost no data gives "+3.939 %"): no comparison is shown (T21).
+ */
+export const MIN_COMPARABLE_BASE = "0.05";
+
+/**
  * Change from `previous` to `current` as a percentage with 2 decimals ("12.50", "-100.00");
- * null when `previous` is 0 (no base to compare with).
+ * null ("sin datos comparables") when `previous` is 0 or smaller than `MIN_COMPARABLE_BASE` of
+ * `current` (in absolute value).
  */
 export function percentChange(current: DecimalInput, previous: DecimalInput): string | null {
   const base = toDecimal(previous);
+  const now = toDecimal(current);
   if (base.isZero()) return null;
-  return toMoneyString(toDecimal(current).minus(base).dividedBy(base.abs()).times(100));
+  if (base.abs().lessThan(now.abs().times(MIN_COMPARABLE_BASE))) return null;
+  return toMoneyString(now.minus(base).dividedBy(base.abs()).times(100));
 }
 
 /** `part` as a percentage of `whole`, 2 decimals; null when `whole` is 0. */
@@ -157,6 +166,25 @@ export function shareOf(part: DecimalInput, whole: DecimalInput): string | null 
   const total = toDecimal(whole);
   if (total.isZero()) return null;
   return toMoneyString(toDecimal(part).dividedBy(total).times(100));
+}
+
+/**
+ * Base of the shares of a breakdown where some rows can be negative (a user who only issued
+ * credit notes): the sum of the POSITIVE rows, so the positive shares add up to 100 % and none
+ * goes over it. T21.
+ */
+export function positiveShareBase(values: readonly DecimalInput[]): string {
+  return toMoneyString(
+    values.reduce<ReturnType<typeof toDecimal>>(
+      (total, value) => (toDecimal(value).greaterThan(0) ? total.plus(toDecimal(value)) : total),
+      ZERO,
+    ),
+  );
+}
+
+/** Share of one row over `positiveShareBase`: a zero or negative row has none (null). T21. */
+export function positiveShare(value: DecimalInput, base: DecimalInput): string | null {
+  return toDecimal(value).greaterThan(0) ? shareOf(value, base) : null;
 }
 
 /** `total / count` rounded to cents; "0.00" when `count` is 0. */

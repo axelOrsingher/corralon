@@ -65,6 +65,11 @@ export const es = {
   },
   common: {
     underConstruction: "Esta sección todavía está en construcción.",
+    close: "Cerrar",
+    /** Under a native date input: the browser may show its own format (its language). */
+    dateHint: "dd/mm/aaaa",
+    chooseFile: "Elegir archivo",
+    noFileChosen: "Ningún archivo elegido",
   },
   customers: {
     title: "Clientes",
@@ -330,6 +335,8 @@ export const es = {
       applied: "Listo: se actualizaron {count} artículos.",
       appliedOne: "Listo: se actualizó 1 artículo.",
       appliedNone: "No había nada para cambiar.",
+      appliedHistory: "Cada cambio quedó en el historial de precios del artículo.",
+      appliedLink: "Ver los artículos",
       discard: "Descartar",
     },
   },
@@ -882,6 +889,32 @@ export const es = {
       l: "Litro",
     },
   },
+  /**
+   * A quantity next to its unit ("1 bolsa", "8 bolsas", "2,5 m³"): `formatQuantityWithUnit`
+   * (src/lib/units.ts). Exactly 1 takes the singular; metric units do not change.
+   */
+  quantityUnits: {
+    singular: {
+      u: "unidad",
+      bag: "bolsa",
+      bar: "barra",
+      m3: "m³",
+      m2: "m²",
+      m: "m",
+      kg: "kg",
+      l: "l",
+    },
+    plural: {
+      u: "unidades",
+      bag: "bolsas",
+      bar: "barras",
+      m3: "m³",
+      m2: "m²",
+      m: "m",
+      kg: "kg",
+      l: "l",
+    },
+  },
   /** Electronic invoicing (src/server/arca, T13). */
   arca: {
     /** Why ARCA could not authorize now; the document stays pending CAE. */
@@ -1001,6 +1034,7 @@ export const es = {
       document: "Documento",
       noDocument: "Sin identificar",
       vatCondition: "Condición frente al IVA",
+      saleCondition: "Condición de venta",
     },
     associatedDocument: "Comprobante asociado: {document} del {date}",
     originDocument: "Corresponde a: {document} del {date}",
@@ -1091,6 +1125,18 @@ export const es = {
         "Te enviamos {document} por un total de {total}. Los precios son válidos por {days} días.",
       other: "Te enviamos {document}.",
       link: "Podés verlo acá: {url}",
+      /**
+       * Without a public link to the PDF (APP_BASE_URL unset) the message cannot "send" the
+       * document: it informs number, date and total, and offers the paper copy (T21).
+       */
+      noLink: {
+        invoice: "Te informamos que emitimos {document} del {date} por un total de {total}.",
+        credit_note: "Te informamos que emitimos {document} del {date} por un total de {total}.",
+        delivery_note: "Te informamos que emitimos {document} del {date} con la mercadería entregada.",
+        quote: "Te pasamos {document} del {date} por un total de {total}. Los precios son válidos por {days} días.",
+        other: "Te informamos que emitimos {document} del {date}.",
+        copy: "Si necesitás el comprobante, pedilo en el mostrador y te lo damos impreso.",
+      },
       signature: "Saludos,\n{company}",
     },
     unavailable: {
@@ -1271,7 +1317,9 @@ export const es = {
         unapplied: "Sin aplicar",
         available: "Disponible para aplicar",
         creditAfter: "Saldo a favor después del cobro",
-        debtAfter: "Deuda sin comprobante después del cobro",
+        notAppliedYet: "Sin aplicar todavía",
+        debtAfter: "Deuda después del cobro",
+        undocumentedAfter: "Deuda sin comprobante después del cobro",
       },
       collectAll: "Cobrar todo",
       collectAllTitle: "Cargar {amount} en el primer medio de pago",
@@ -1323,6 +1371,7 @@ export const es = {
         hint: "Las facturas que pagaba vuelven a quedar con deuda. El recibo no se borra: queda anulado.",
         reason: "Motivo",
         reasonPlaceholder: "Cheque rechazado, cobro cargado dos veces…",
+        confirmTitle: "¿Anular el recibo?",
         submit: "Anular recibo",
         submitting: "Anulando…",
         done: "Recibo anulado.",
@@ -1411,7 +1460,10 @@ export const es = {
     searching: "Buscando…",
     draftSaved: "Borrador guardado.",
     discarded: "Comprobante descartado.",
+    discardedDraftKept: "Cambios descartados. El borrador sigue guardado en Comprobantes.",
     undoDiscard: "Deshacer",
+    undoDiscardWithKey: "Deshacer ({key})",
+    deleteDraftBody: "El borrador se borra de la base (queda registrado en la auditoría). No se puede deshacer.",
     restored: "Se recuperó el comprobante que no se había guardado (la página se recargó).",
     alreadyDelivered:
       "La mercadería de este comprobante ya salió con el {label}: al facturarlo no se entrega de nuevo. Lo correcto es facturar ese remito.",
@@ -1509,6 +1561,8 @@ export const es = {
       invoice: "Facturar",
       cancel: "Cancelar",
       discard: "Descartar",
+      discardChanges: "Descartar cambios (el borrador queda guardado)",
+      deleteDraft: "Eliminar borrador",
     },
     invoice: {
       title: "Facturar · Factura {letter}",
@@ -1566,6 +1620,9 @@ export const es = {
       cae: "CAE",
       caeDueDate: "Vto. CAE",
       cashReceipt: "Se registró el cobro de contado.",
+      createdTitle: "También se generó:",
+      receiptLink: "Recibo del cobro",
+      deliveryNoteLink: "{label}",
       cashReceiptPending: "El cobro de contado se registra cuando la factura tenga CAE.",
       cashReceiptMissing: "No se encontró el cobro de contado de esta factura: revisá la cuenta corriente del cliente.",
       reused:
@@ -1614,7 +1671,8 @@ export const es = {
         issueQuote: "Emitir presupuesto",
         invoice: "Facturar",
         deliveryNote: "Emitir remito",
-        discard: "Descartar el comprobante (se puede deshacer unos segundos)",
+        discard: "Descartar el comprobante (un borrador guardado no se borra; se puede deshacer unos segundos)",
+        undoDiscard: "Deshacer el último descarte (mientras se ve el aviso)",
         help: "Mostrar esta ayuda",
       },
     },
@@ -1667,6 +1725,25 @@ export const es = {
       authorized: "Autorizado",
       voided: "Anulado",
     },
+    /** Derived state of an issued quote (computed from its chain, never stored). */
+    progress: {
+      invoiced: "Facturado",
+      partly_invoiced: "Facturado parcial",
+    },
+    drafts: {
+      one: "1 borrador guardado.",
+      many: "{count} borradores guardados.",
+      hint: "Un borrador no se entregó al cliente: retomalo o eliminalo.",
+      show: "Ver borradores",
+    },
+    voidInfo: {
+      title: "Comprobante anulado",
+      when: "Anulado el {date} por {user}.",
+      whenSystem: "Anulado el {date} por el sistema.",
+      reason: "Motivo: {reason}",
+      noReason: "No se registró el motivo.",
+      arcaRejected: "ARCA rechazó el comprobante (ver los intentos de autorización).",
+    },
     columns: {
       document: "Comprobante",
       date: "Fecha",
@@ -1716,7 +1793,7 @@ export const es = {
       deleteTitle: "¿Borrar el borrador?",
       deleteBody: "Un borrador nunca se entregó al cliente: se borra (queda registrado en la auditoría).",
       voidQuoteTitle: "¿Anular el presupuesto?",
-      voidQuoteBody: "Queda anulado: no se borra y ya no se puede facturar ni remitir.",
+      voidQuoteBody: "Queda anulado: no se borra y ya no se puede facturar ni remitir. Indicá el motivo.",
       voidDeliveryTitle: "Anular remito",
       voidDeliveryBody: "La mercadería vuelve al stock y lo entregado vuelve a quedar pendiente. El remito no se borra.",
       reason: "Motivo",
@@ -1779,17 +1856,29 @@ export const es = {
     conversion: {
       invoiced: "Facturado",
       delivered: "Entregado",
+      deliveredReturned: "(devuelto {quantity})",
       credited: "Acreditado",
-      pending: "Pendiente",
-      nothing: "Nada",
+      /** What can still be done with each line (separate columns, T21). */
       left: {
-        invoice: "facturar {quantity}",
-        delivery_note: "entregar {quantity}",
-        credit_note: "acreditar {quantity}",
+        invoice: "Falta facturar",
+        delivery_note: "Falta entregar",
+        credit_note: "Se puede acreditar",
+      },
+      stockpile: {
+        withdrawn: "Retirado",
+        creditableNow: "Se puede acreditar ahora",
+        reserved: "Reservado (NC pendiente)",
+        hint: "Factura de acopio: el cliente retira de su acopio desde Acopios; lo retirado se imputa primero al saldo inicial y a las facturas más viejas.",
       },
     },
     errors: {
       onlyQuotes: "Desde acá solo se anulan presupuestos.",
+    },
+    shortcuts: {
+      invoice: "Facturar (abre el editor con lo que queda)",
+      deliveryNote: "Hacer remito",
+      creditNote: "Nota de crédito",
+      help: "Mostrar esta ayuda",
     },
     attempts: {
       title: "Intentos de autorización en ARCA",
@@ -2183,7 +2272,7 @@ export const es = {
         creditNotes: "Notas de crédito",
         creditNotesDetail: "{count} comprobantes · {amount} con IVA",
         change: "{change} vs. período anterior",
-        noBase: "Sin base de comparación",
+        noBase: "Sin datos comparables del período anterior",
         previous: "Período anterior: del {from} al {to}, ventas netas {amount}.",
       },
       pending:
@@ -2246,11 +2335,11 @@ export const es = {
         average:
           "Ticket promedio = neto facturado (sin restar notas de crédito) dividido la cantidad de facturas.",
         comparison:
-          "La comparación es contra el período inmediatamente anterior con la misma cantidad de días.",
+          "La comparación es contra el período inmediatamente anterior con la misma cantidad de días; si ese período casi no tiene datos (menos del 5 % del actual) no se compara.",
         articles:
           "Cantidades y montos netos de notas de crédito. Código, descripción y rubro son los actuales del artículo.",
         paymentTerm: "Una nota de crédito cuenta con la forma de pago de su factura.",
-        user: "Cada comprobante cuenta para el usuario que lo emitió (una nota de crédito, para quien la hizo).",
+        user: "Cada comprobante cuenta para el usuario que lo emitió (una nota de crédito, para quien la hizo). El % es sobre la suma de los usuarios con ventas netas positivas; quien en el período solo restó (notas de crédito) no lleva %.",
       },
     },
     debtors: {
@@ -2289,6 +2378,12 @@ export const es = {
         lastPayment: "Último cobro",
       },
       oldestDays: "{days} días",
+      /** Under the balance: what it is made of. */
+      split: {
+        openTotal: "{amount} en facturas impagas",
+        customerCredit: "{amount} a favor",
+        undocumentedDebt: "{amount} sin comprobante",
+      },
       totals: "Total ({count} clientes)",
       empty: "No hay clientes con saldo a cobrar.",
       emptyFiltered: "Ningún cliente cumple los filtros.",
