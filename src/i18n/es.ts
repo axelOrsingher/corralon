@@ -2195,6 +2195,8 @@ export const es = {
     restore: "Volver a mostrar lo descartado",
     moreOne: "Queda 1 propuesta más para cuando resuelvas alguna de estas.",
     moreMany: "Quedan {count} propuestas más para cuando resuelvas alguna de estas.",
+    /** When a rule found more candidates than it read: the exact count is unknown. */
+    moreUncounted: "Hay más propuestas para cuando resuelvas alguna de estas.",
     dismiss: "Descartar",
     dismissLabel: "Descartar: {title}",
     dismissed: "Propuesta descartada.",
@@ -2225,20 +2227,23 @@ export const es = {
       stale_quote: {
         title: "{name} no respondió el presupuesto",
         detail: "{document} del {date} por {amount}, hace {days} días.",
+        detailExpired: "{document} del {date} por {amount}, hace {days} días. Vencido: los precios valían hasta el {validUntil}.",
         action: "Ver presupuesto",
       },
       stockpile_shortage: {
         title: "No alcanza el stock de {description}",
         detail: "Debemos {pending} {unit} en acopios a {customers} y hay {stock} en stock. Faltan {shortage} {unit}.",
+        /** Stock zero or negative (DECISIONES 64): "hay -5 en stock" reads wrong. */
+        detailNoStock: "Debemos {pending} {unit} en acopios a {customers} y no hay stock.",
         customersOne: "1 cliente",
         customersMany: "{count} clientes",
         action: "Ver acopios",
       },
       idle_stockpile: {
         title: "{name} tiene un acopio sin retirar",
-        detail: "{articles} pendientes, sin movimientos hace {days} días. A precio de hoy son {amount}.",
-        articlesOne: "1 artículo",
-        articlesMany: "{count} artículos",
+        detail: "{articles}, sin movimientos hace {days} días. A precio de hoy son {amount}.",
+        articlesOne: "1 artículo pendiente",
+        articlesMany: "{count} artículos pendientes",
         action: "Ver acopio",
       },
       cooling_customer: {
@@ -2253,6 +2258,9 @@ export const es = {
         "Te escribimos para recordarte que tenés un saldo de {amount} en tu cuenta corriente, con facturas desde el {date}. ¿Cuándo podés pasar a regularizarlo?",
       stale_quote:
         "Te escribimos por el presupuesto que te pasamos el {date} por {amount}. ¿Pudiste verlo? Si querés lo ajustamos o te reservamos la mercadería.",
+      /** Past its validity: no old total, no reservation at the old price. */
+      stale_quote_expired:
+        "Te escribimos por el presupuesto que te pasamos el {date}. Ya venció, pero si todavía te interesa te lo actualizamos con los precios de hoy.",
       idle_stockpile:
         "Te recordamos que tenés materiales acopiados con nosotros. Cuando quieras coordinamos la entrega o el retiro.",
       cooling_customer:

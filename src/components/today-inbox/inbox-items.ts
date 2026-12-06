@@ -2,7 +2,7 @@ import { STOCKPILES_BY_ARTICLE_PATH, stockpilePath } from "@/app/(app)/mostrador
 import { documentListPath, documentPath } from "@/app/(app)/mostrador/comprobantes/paths";
 import { accountPath } from "@/app/(app)/mostrador/cuenta-corriente/paths";
 import { formatIsoDate } from "@/domain/dates";
-import { formatMoney, formatQuantity } from "@/domain/money";
+import { formatMoney, formatQuantity, toDecimal } from "@/domain/money";
 import type { InboxEntry } from "@/domain/today-inbox";
 import { buildWhatsAppLink } from "@/domain/whatsapp";
 import { t } from "@/i18n/es";
@@ -86,39 +86,49 @@ export function toInboxItemView(candidate: TodayCandidate, companyName: string |
     case "stale_quote": {
       const amount = formatMoney(candidate.amount ?? "0");
       const date = formatIsoDate(candidate.date);
+      const params = { document: candidate.label, date, amount, days: candidate.days };
       return {
         ...base,
         title: t("today.items.stale_quote.title", { name: candidate.legalName }),
-        detail: t("today.items.stale_quote.detail", {
-          document: candidate.label,
-          date,
-          amount,
-          days: candidate.days,
-        }),
+        detail: candidate.expired
+          ? t("today.items.stale_quote.detailExpired", { ...params, validUntil: formatIsoDate(candidate.validUntil) })
+          : t("today.items.stale_quote.detail", params),
         href: documentPath(candidate.documentId),
         actionLabel: t("today.items.stale_quote.action"),
-        whatsapp: whatsappFor(candidate, t("today.messages.stale_quote", { date, amount }), companyName),
+        // Past its validity the old total is no longer an offer: offer today's prices instead.
+        whatsapp: whatsappFor(
+          candidate,
+          candidate.expired
+            ? t("today.messages.stale_quote_expired", { date })
+            : t("today.messages.stale_quote", { date, amount }),
+          companyName,
+        ),
       };
     }
-    case "stockpile_shortage":
+    case "stockpile_shortage": {
+      const params = {
+        pending: formatQuantity(candidate.pending),
+        unit: candidate.unitCode,
+        customers: plural(
+          candidate.customers,
+          t("today.items.stockpile_shortage.customersOne"),
+          t("today.items.stockpile_shortage.customersMany", { count: candidate.customers }),
+        ),
+        stock: formatQuantity(candidate.stock),
+        shortage: formatQuantity(candidate.shortage),
+      };
       return {
         ...base,
         title: t("today.items.stockpile_shortage.title", { description: candidate.description }),
-        detail: t("today.items.stockpile_shortage.detail", {
-          pending: formatQuantity(candidate.pending),
-          unit: candidate.unitCode,
-          customers: plural(
-            candidate.customers,
-            t("today.items.stockpile_shortage.customersOne"),
-            t("today.items.stockpile_shortage.customersMany", { count: candidate.customers }),
-          ),
-          stock: formatQuantity(candidate.stock),
-          shortage: formatQuantity(candidate.shortage),
-        }),
+        // Stock may be negative (DECISIONES 64): with none, what we owe is all of the shortage.
+        detail: toDecimal(candidate.stock).greaterThan(0)
+          ? t("today.items.stockpile_shortage.detail", params)
+          : t("today.items.stockpile_shortage.detailNoStock", params),
         href: STOCKPILES_BY_ARTICLE_PATH,
         actionLabel: t("today.items.stockpile_shortage.action"),
         whatsapp: null,
       };
+    }
     case "idle_stockpile":
       return {
         ...base,

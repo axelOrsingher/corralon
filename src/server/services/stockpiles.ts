@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
+import { type AnyColumn, and, asc, count, eq, gt, inArray, or, sql, type SQL } from "drizzle-orm";
 
 import { BUSINESS_TIME_ZONE } from "@/domain/dates";
 import { type Decimal, ZERO, roundMoney, toDecimal, toMoneyString, toQuantityString } from "@/domain/money";
@@ -39,6 +39,25 @@ const MAX_PAGE_SIZE = 200;
 /** Day (Argentina) a movement was written: for movements without document and reversals. */
 const happenedOn = sql<string>`to_char((${stockpileMovements.createdAt} at time zone ${BUSINESS_TIME_ZONE})::date, 'YYYY-MM-DD')`;
 
+/**
+ * `YYYY-MM-DD` (Argentina) of a customer's last stockpile activity: the ONE definition of the
+ * stockpile list's "Último movimiento" and of the idle stockpiles of the "Hoy" inbox (DECISIONES
+ * 94). A movement dates by its document's date, so an imported or back-dated history keeps its
+ * dates; an opening balance (no document) by when it was written; the reversal written when a
+ * stockpile delivery is voided (a POSITIVE movement on a delivery note, `voidStockpileDelivery`)
+ * by when it was written, i.e. the day of the void, not the original delivery's date. The same
+ * rule dates the customer's history (`kindOf` / `getCustomerStockpile`). Null without movements.
+ * `customerId`: the outer query's customer id column or expression.
+ */
+export function lastStockpileActivityDate(customerId: SQL | AnyColumn): SQL<string | null> {
+  return sql<string | null>`(select to_char(max(case
+      when lsa_d.id is null or (lsa_d.type = 'delivery_note' and lsa_m.quantity > 0)
+        then (lsa_m.created_at at time zone ${BUSINESS_TIME_ZONE})::date
+      else lsa_d.date end), 'YYYY-MM-DD')
+    from stockpile_movements lsa_m left join documents lsa_d on lsa_d.id = lsa_m.document_id
+    where lsa_m.customer_id = ${customerId})`;
+}
+
 function customerSearch(query: string): SQL | undefined {
   const conditions = searchTerms(query).map((term) => {
     const digits = numericTerm(term);
@@ -60,7 +79,7 @@ export interface CustomerWithStockpile {
   active: boolean;
   /** Articles with something pending. */
   pendingArticles: number;
-  /** `YYYY-MM-DD` (Argentina) of the last stockpile movement. */
+  /** `YYYY-MM-DD` (Argentina) of the last stockpile activity (`lastStockpileActivityDate`). */
   lastMovementDate: string;
   /**
    * With `withValuation` only: what we owe valued at TODAY's price of the customer's list, with
@@ -123,7 +142,8 @@ export async function listCustomersWithStockpile(
   const pageCount = Math.max(Math.ceil(total / pageSize), 1);
   const page = Math.min(Math.max(Math.trunc(filters.page ?? 1) || 1, 1), pageCount);
 
-  const lastMovement = sql<string>`(select to_char((max(m.created_at) at time zone ${BUSINESS_TIME_ZONE})::date, 'YYYY-MM-DD') from ${stockpileMovements} m where m.customer_id = ${customers.id})`;
+  // A customer in `owed` has movements: never null here.
+  const lastMovement = sql<string>`${lastStockpileActivityDate(customers.id)}`;
   const rows = await db
     .with(owed)
     .select({

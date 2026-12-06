@@ -38,7 +38,9 @@ async function TodayData() {
   const db = getDb();
   const [inbox, company] = await Promise.all([getTodayInbox(db), getCompanySettings(db)]);
   const items = inbox.candidates.map((candidate) => toInboxItemView(candidate, company.legalName));
-  return <TodayInbox today={inbox.today} dateLabel={longDate(inbox.today)} items={items} />;
+  return (
+    <TodayInbox today={inbox.today} dateLabel={longDate(inbox.today)} items={items} truncated={inbox.truncated} />
+  );
 }
 
 function TodaySkeleton() {

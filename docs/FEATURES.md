@@ -95,6 +95,15 @@ Prioridad: **MVP** · **v2** · **v3** · **No** (no lo vamos a hacer salvo que 
 | ✅ Usuarios ilimitados con permisos por rol | [Ábaco] | MVP (roles básicos) |
 | Soporte técnico mensual (2–6 hs) | [Ábaco] | Incluir en el abono |
 
+## Lo que Ábaco no tiene
+
+Features propios, fuera del inventario de Ábaco. Las ideas están en `docs/IDEAS.md`.
+
+| Feature | Origen | Prioridad |
+|---|---|---|
+| ✅ Bandeja "Hoy" en el inicio del mostrador y de administración: propuestas por reglas fijas (sin CAE, deudas, presupuestos sin respuesta, faltantes y acopios quietos, clientes que dejaron de comprar) con WhatsApp redactado | Propio (no está en Ábaco) | Hecha por adelantado para la demo (`DECISIONES.md` 94). Sin IA; los descartes quedan en el navegador por día; no ve la deuda cargada como saldo inicial; el mensaje lo envía una persona |
+| Asistente con chat, comandos y redacción con IA | Propio | Después del relevamiento [Confirmar] (`IDEAS.md`) |
+
 ## Resumen del MVP
 
 Artículos + listas de precios con importación y aumentos masivos · clientes · presupuesto → remito / factura ARCA A y B → nota de crédito · stock por movimientos · cuenta corriente y cobros · acopios con entregas parciales · PDF y envío por WhatsApp · usuarios con roles básicos · reportes de ventas y deudores.

@@ -75,6 +75,8 @@ export interface TodayInboxProps {
   dateLabel: string;
   /** Every candidate of the day; the limits and order apply here. */
   items: InboxItemView[];
+  /** The server read only part of some kind (`TodayInbox.truncated`): do not count what is left. */
+  truncated: boolean;
 }
 
 /**
@@ -82,7 +84,7 @@ export interface TodayInboxProps {
  * Each one links to its screen; the ones about a customer open WhatsApp with the message
  * written (sending it marks it done). "Descartar" hides it for the day, with "Deshacer".
  */
-export function TodayInbox({ today, dateLabel, items }: TodayInboxProps) {
+export function TodayInbox({ today, dateLabel, items, truncated }: TodayInboxProps) {
   const storageKey = dismissedStorageKey(today);
   const raw = useSyncExternalStore(
     subscribe,
@@ -137,9 +139,13 @@ export function TodayInbox({ today, dateLabel, items }: TodayInboxProps) {
         </ol>
       )}
 
-      {hidden > 0 && shown.length > 0 ? (
+      {(hidden > 0 || truncated) && shown.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          {hidden === 1 ? t("today.moreOne") : t("today.moreMany", { count: hidden })}
+          {truncated
+            ? t("today.moreUncounted")
+            : hidden === 1
+              ? t("today.moreOne")
+              : t("today.moreMany", { count: hidden })}
         </p>
       ) : null}
     </section>

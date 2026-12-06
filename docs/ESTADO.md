@@ -1,6 +1,6 @@
 # Estado del proyecto
 
-**Última actualización: 2026-12-05.** Este archivo dice dónde estamos y qué falta. Se actualiza en el mismo commit que cada cambio (ver "Cómo trabajar" en `CLAUDE.md`). Si algo de acá no coincide con el código, el código manda y este archivo está desactualizado: corregilo.
+**Última actualización: 2026-12-06.** Este archivo dice dónde estamos y qué falta. Se actualiza en el mismo commit que cada cambio (ver "Cómo trabajar" en `CLAUDE.md`). Si algo de acá no coincide con el código, el código manda y este archivo está desactualizado: corregilo.
 
 ## En una frase
 
@@ -56,7 +56,7 @@ Todo lo de esta tabla está en `main`, con tests, y pasó por una revisión inde
 | Depósito | Pantallas para celular: entregas pendientes, acopios, remitos del día, stock. Sin precios | `/deposito` |
 | PDF y WhatsApp | Factura, nota de crédito, remito, presupuesto, recibo y resumen de cuenta; link `wa.me` | `src/server/pdf`, `/documentos/[id]/pdf` |
 | Reportes | Ventas por período y deudores, con exportación a CSV | `/admin/reportes` |
-| Bandeja "Hoy" | Inicio de mostrador y administración: hasta 8 propuestas por reglas fijas (sin CAE, deudas de más de 30 días, presupuestos sin respuesta, faltantes y acopios quietos, clientes que dejaron de comprar), con WhatsApp ya redactado y descartar por día. Sin IA (`DECISIONES.md` 94) | `/mostrador`, `src/server/services/today.ts` |
+| Bandeja "Hoy" | Inicio de mostrador y administración: hasta 8 propuestas por reglas fijas (sin CAE, deudas de más de 30 días, presupuestos sin respuesta, faltantes y acopios quietos, clientes que dejaron de comprar), con WhatsApp ya redactado y descartar por día. Sin IA; no es un feature de Ábaco (`DECISIONES.md` 94) | `/mostrador`, `/admin`, `src/server/services/today.ts` |
 
 El detalle por feature, con ✅ en lo terminado, está en `docs/FEATURES.md`.
 
@@ -99,7 +99,7 @@ Cosas que funcionan distinto de lo ideal y están decididas así por ahora. El n
 - **Aviso de Turbopack en desarrollo.** Durante la recorrida `next dev` registró una vez un pánico interno de Turbopack ("CJS module can't be async") al recompilar después de muchos cambios seguidos; se recuperó solo en la compilación siguiente. No pasa en `pnpm build`.
 - **El stock puede quedar negativo (64).** El remito avisa y no bloquea.
 - **Devoluciones cruzadas (87).** Una devolución se controla contra lo entregado en toda la línea, no contra un remito puntual: mercadería entregada por un remito del presupuesto se puede devolver con la NC de otra factura del mismo presupuesto mientras ese remito también se factura. Cerrarlo exige atar cada devolución a un remito.
-- **Bandeja "Hoy" (94).** Lo descartado se guarda en el navegador por día: otra PC no lo ve y no queda registro de quién lo resolvió. Ningún mensaje sale solo; el WhatsApp se abre con el texto y lo envía la persona.
+- **Bandeja "Hoy" (94).** Lo descartado se guarda en el navegador por día: otra PC no lo ve y no queda registro de quién lo resolvió. Ningún mensaje sale solo; el WhatsApp se abre con el texto y lo envía la persona. Nunca propone al "Consumidor Final". Un cliente con cualquier comprobante en las últimas 3 semanas (remito, entrega de acopio, presupuesto, factura pendiente de CAE) no figura como "dejó de comprar", y una factura anulada del todo por nota de crédito no cuenta como compra. Un presupuesto vale hasta 7 días después de su fecha, ese día incluido (uno del 1 vale hasta el 8 y vence el 9); vencido, se sigue proponiendo hasta los 14 días, pero el mensaje ofrece actualizarlo a precios de hoy en vez de repetir el total. **La deuda cargada como saldo inicial no dispara "Cobranza"** (no tiene factura ni antigüedad): recién migrados de Ábaco, la deuda vieja no aparece en la bandeja hasta definir cómo envejecerla (pregunta de la decisión 86). Cada regla lee hasta 10 candidatos; si hay más, el pie dice "Hay más propuestas" sin número. "Último movimiento" de un acopio es el mismo en la bandeja y en el listado de acopios: la fecha del comprobante de cada movimiento, y el día de la anulación para una entrega anulada.
 - **Sesión (35).** Desactivar un usuario surte efecto cuando vence su sesión (hasta 12 h); no hay límite de intentos de login.
 - **ARCA real sin probar.** El cliente de WSAA + WSFE está escrito y apagado; nunca se probó contra ARCA porque no hay certificado. `docs/ARCA.md` lista lo que no se pudo verificar.
 

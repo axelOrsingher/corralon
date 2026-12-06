@@ -1,6 +1,8 @@
-import { sql, type SQL } from "drizzle-orm";
+import { and, ilike, isNull, sql, type SQL } from "drizzle-orm";
 
-import { BUSINESS_TIME_ZONE, businessDate, isoDateDiffInDays } from "@/domain/dates";
+import { isGenericCustomer } from "@/domain/customer";
+import { businessDate, isoDateDiffInDays } from "@/domain/dates";
+import { isQuoteExpired, quoteValidUntil } from "@/domain/document-pdf";
 import { toDecimal } from "@/domain/money";
 import { addDaysToIsoDate, averageOf } from "@/domain/reports";
 import {
@@ -12,22 +14,36 @@ import {
   OVERDUE_DEBT_DAYS,
   STALE_QUOTE_MAX_DAYS,
   STALE_QUOTE_MIN_DAYS,
+  compareShortages,
 } from "@/domain/today-inbox";
 import type { DocumentLetter } from "@/domain/types";
+import { customers } from "@/server/db/schema";
 import type { Db } from "@/server/db/types";
 
-import { documentLabel } from "./documents";
+import { creditedSql, documentLabel } from "./documents";
 import { getDebtorsReport } from "./reports";
-import { listPendingByArticle, valueAtTodaysPrice } from "./stockpiles";
+import { lastStockpileActivityDate, listPendingByArticle, valueAtTodaysPrice } from "./stockpiles";
 
 // The "Hoy" inbox (DECISIONES 94), read-only. Every proposal comes from a fixed rule over the
-// data (thresholds in src/domain/today-inbox.ts), reusing the reports' definitions where they
-// exist: debts from `getDebtorsReport` (T16 / T20), shortages from `listPendingByArticle` (T17).
-// No AI, nothing stored: the dismissals live in the browser for the day. The selection (limits,
-// order) runs on the page, after removing the dismissed proposals.
+// data (thresholds in src/domain/today-inbox.ts), reusing the existing definitions where they
+// exist: debts from `getDebtorsReport` (T16 / T20), shortages from `listPendingByArticle` (T17),
+// the last stockpile activity from `lastStockpileActivityDate` (the stockpile list's "Último
+// movimiento"), credited invoices from `creditedSql`. The generic "Consumidor Final" is never a
+// proposal: it is nobody to call. No AI, nothing stored: the dismissals live in the browser for
+// the day. The selection (limits, order) runs on the page, after removing the dismissed ones.
 
 /** Candidates of each kind read from the database; the inbox shows at most 3 of a kind. */
 const CANDIDATES_PER_KIND = 10;
+
+/** The candidates of one rule, capped at `CANDIDATES_PER_KIND`; `truncated` when there were more. */
+interface RuleResult {
+  candidates: TodayCandidate[];
+  truncated: boolean;
+}
+
+function capped<T>(rows: readonly T[]): { rows: T[]; truncated: boolean } {
+  return { rows: rows.slice(0, CANDIDATES_PER_KIND), truncated: rows.length > CANDIDATES_PER_KIND };
+}
 
 interface CustomerRef {
   customerId: number;
@@ -58,6 +74,10 @@ export type TodayCandidate =
         label: string;
         date: string;
         days: number;
+        /** Last day its prices hold (`quoteValidUntil`). */
+        validUntil: string;
+        /** Past `validUntil`: the follow-up offers today's prices, not the old total. */
+        expired: boolean;
       })
   | (InboxEntry & {
       kind: "stockpile_shortage";
@@ -80,7 +100,10 @@ export type TodayCandidate =
   | (InboxEntry &
       CustomerRef & {
         kind: "cooling_customer";
-        /** Invoices in the lookback window and their total. */
+        /**
+         * Authorized invoices in the lookback window not fully cancelled by credit notes, and
+         * their total net of those credit notes.
+         */
         invoiceCount: number;
         purchasesTotal: string;
         lastInvoiceDate: string;
@@ -89,8 +112,13 @@ export type TodayCandidate =
 
 export interface TodayInbox {
   today: string;
-  /** Unsorted and uncapped: `selectInboxEntries` decides what is shown. */
+  /** Unsorted: `selectInboxEntries` decides what is shown. At most 10 of each kind. */
   candidates: TodayCandidate[];
+  /**
+   * Some rule found more than the candidates it returned: the "quedan N más" count would fall
+   * short, so the page says there are more without a number.
+   */
+  truncated: boolean;
 }
 
 /** Rows of a raw query (node-postgres and PGlite both return `{ rows }`). */
@@ -106,18 +134,44 @@ async function rowsOf<T>(db: Db, query: SQL): Promise<T[]> {
  */
 export async function getTodayInbox(db: Db, options: { today?: string } = {}): Promise<TodayInbox> {
   const today = options.today ?? businessDate();
+  const generic = await genericCustomerIds(db);
   const groups = await Promise.all([
     pendingCae(db),
-    overdueDebts(db, today),
-    staleQuotes(db, today),
+    overdueDebts(db, today, generic),
+    staleQuotes(db, today, generic),
     stockpileShortages(db),
-    idleStockpiles(db, today),
-    coolingCustomers(db, today),
+    idleStockpiles(db, today, generic),
+    coolingCustomers(db, today, generic),
   ]);
-  return { today, candidates: groups.flat() };
+  return {
+    today,
+    candidates: groups.flatMap((group) => group.candidates),
+    truncated: groups.some((group) => group.truncated),
+  };
 }
 
-async function pendingCae(db: Db): Promise<TodayCandidate[]> {
+/**
+ * Ids of the generic "Consumidor Final" (`isGenericCustomer`: that name and no document; there
+ * should be one, an import could leave more). Pre-filtered by name in SQL, decided in TS.
+ */
+async function genericCustomerIds(db: Db): Promise<number[]> {
+  const rows = await db
+    .select({ id: customers.id, legalName: customers.legalName, docNumber: customers.docNumber })
+    .from(customers)
+    .where(and(isNull(customers.docNumber), ilike(customers.legalName, "%consumidor%final%")));
+  return rows.filter(isGenericCustomer).map((row) => row.id);
+}
+
+/** `column` is not one of `ids` (always true for none). */
+function notAmong(column: SQL, ids: readonly number[]): SQL {
+  if (ids.length === 0) return sql`true`;
+  return sql`${column} not in (${sql.join(
+    ids.map((id) => sql`${id}`),
+    sql`, `,
+  )})`;
+}
+
+async function pendingCae(db: Db): Promise<RuleResult> {
   const [row] = await rowsOf<{ count: number; total: string }>(
     db,
     sql`select count(*)::int as count,
@@ -125,17 +179,26 @@ async function pendingCae(db: Db): Promise<TodayCandidate[]> {
       from documents where type in ('invoice', 'credit_note') and status = 'pending_cae'`,
   );
   const count = Number(row?.count ?? 0);
-  if (count === 0) return [];
-  return [{ kind: "pending_cae", key: "pending_cae", amount: row?.total ?? "0.00", count }];
+  if (count === 0) return { candidates: [], truncated: false };
+  return {
+    candidates: [{ kind: "pending_cae", key: "pending_cae", amount: row?.total ?? "0.00", count }],
+    truncated: false,
+  };
 }
 
-/** Customers whose oldest open invoice is older than `OVERDUE_DEBT_DAYS`, biggest balance first. */
-async function overdueDebts(db: Db, today: string): Promise<TodayCandidate[]> {
+/**
+ * Customers whose oldest open invoice is older than `OVERDUE_DEBT_DAYS`, biggest balance first.
+ * Debt without invoice (an opening balance, DECISIONES 86) has no age and never triggers it.
+ */
+async function overdueDebts(db: Db, today: string, generic: readonly number[]): Promise<RuleResult> {
   const report = await getDebtorsReport(db, { today, sort: "balance" });
-  return report.rows
-    .filter((row) => row.oldestOpenDays !== null && row.oldestOpenDays > OVERDUE_DEBT_DAYS)
-    .slice(0, CANDIDATES_PER_KIND)
-    .map((row) => ({
+  const { rows, truncated } = capped(
+    report.rows.filter(
+      (row) =>
+        row.oldestOpenDays !== null && row.oldestOpenDays > OVERDUE_DEBT_DAYS && !generic.includes(row.customerId),
+    ),
+  );
+  const candidates: TodayCandidate[] = rows.map((row) => ({
       kind: "overdue_debt",
       key: `overdue_debt:${row.customerId}`,
       amount: row.balance,
@@ -147,13 +210,15 @@ async function overdueDebts(db: Db, today: string): Promise<TodayCandidate[]> {
       oldestOpenDays: row.oldestOpenDays!,
       lastPaymentDate: row.lastPaymentDate,
     }));
+  return { candidates, truncated };
 }
 
 /**
  * Issued quotes between `STALE_QUOTE_MIN_DAYS` and `STALE_QUOTE_MAX_DAYS` old with no document
- * made from them (any status but voided: a draft invoice from it means someone is on it).
+ * made from them (any status but voided: a draft invoice from it means someone is on it). Past
+ * its validity (`isQuoteExpired`) it is still followed up, flagged `expired`.
  */
-async function staleQuotes(db: Db, today: string): Promise<TodayCandidate[]> {
+async function staleQuotes(db: Db, today: string, generic: readonly number[]): Promise<RuleResult> {
   const from = addDaysToIsoDate(today, -STALE_QUOTE_MAX_DAYS);
   const to = addDaysToIsoDate(today, -STALE_QUOTE_MIN_DAYS);
   const rows = await rowsOf<{
@@ -173,11 +238,13 @@ async function staleQuotes(db: Db, today: string): Promise<TodayCandidate[]> {
       from documents q join customers c on c.id = q.customer_id
       where q.type = 'quote' and q.status = 'issued'
         and q.date >= ${from}::date and q.date <= ${to}::date
+        and ${notAmong(sql`c.id`, generic)}
         and not exists (select 1 from documents d where d.origin_id = q.id and d.status <> 'voided')
       order by q.total desc, q.id
-      limit ${CANDIDATES_PER_KIND}`,
+      limit ${CANDIDATES_PER_KIND + 1}`,
   );
-  return rows.map((row) => ({
+  const { rows: kept, truncated } = capped(rows);
+  const candidates: TodayCandidate[] = kept.map((row) => ({
     kind: "stale_quote",
     key: `stale_quote:${row.id}`,
     amount: row.total,
@@ -193,16 +260,22 @@ async function staleQuotes(db: Db, today: string): Promise<TodayCandidate[]> {
     }),
     date: row.date,
     days: isoDateDiffInDays(row.date, today),
+    validUntil: quoteValidUntil(row.date),
+    expired: isQuoteExpired(row.date, today),
   }));
+  return { candidates, truncated };
 }
 
-/** Articles whose stock does not cover what we owe in stockpiles (biggest shortage first). */
-async function stockpileShortages(db: Db): Promise<TodayCandidate[]> {
-  const rows = await listPendingByArticle(db);
-  return rows
-    .filter((row) => toDecimal(row.shortage).greaterThan(0))
-    .slice(0, CANDIDATES_PER_KIND)
-    .map((row) => ({
+/**
+ * Articles whose stock does not cover what we owe in stockpiles, in `compareShortages` order
+ * (share not covered, then customers affected): the units differ, raw quantities do not compare.
+ */
+async function stockpileShortages(db: Db): Promise<RuleResult> {
+  const all = await listPendingByArticle(db);
+  const { rows, truncated } = capped(
+    all.filter((row) => toDecimal(row.shortage).greaterThan(0)).sort(compareShortages),
+  );
+  const candidates: TodayCandidate[] = rows.map((row) => ({
       kind: "stockpile_shortage",
       key: `stockpile_shortage:${row.articleId}`,
       amount: null,
@@ -215,15 +288,15 @@ async function stockpileShortages(db: Db): Promise<TodayCandidate[]> {
       shortage: row.shortage,
       customers: row.customers,
     }));
+  return { candidates, truncated };
 }
 
 /**
- * Customers we owe goods to whose last stockpile movement is `IDLE_STOCKPILE_DAYS` old or more,
- * oldest first. A movement dates by its document (the movements of a seeded or imported
- * history are all written the same day); one without document, by when it was written.
+ * Customers we owe goods to whose last stockpile activity (`lastStockpileActivityDate`, the same
+ * "Último movimiento" of the stockpile list) is `IDLE_STOCKPILE_DAYS` old or more, oldest first.
  * Valued at today's list price, like the stockpile list (T17).
  */
-async function idleStockpiles(db: Db, today: string): Promise<TodayCandidate[]> {
+async function idleStockpiles(db: Db, today: string, generic: readonly number[]): Promise<RuleResult> {
   const limit = addDaysToIsoDate(today, -IDLE_STOCKPILE_DAYS);
   const rows = await rowsOf<{
     customer_id: number;
@@ -237,29 +310,28 @@ async function idleStockpiles(db: Db, today: string): Promise<TodayCandidate[]> 
     sql`with owed as (
         select customer_id, count(*)::int as pending_articles
         from pending_stockpile where quantity > 0 group by customer_id
-      ), last_movement as (
-        select m.customer_id,
-          max(coalesce(d.date, (m.created_at at time zone ${BUSINESS_TIME_ZONE})::date)) as last_date
-        from stockpile_movements m left join documents d on d.id = m.document_id
-        group by m.customer_id
+      ), activity as (
+        select o.customer_id, o.pending_articles,
+          ${lastStockpileActivityDate(sql`o.customer_id`)} as last_date
+        from owed o
       )
-      select c.id as customer_id, c.legal_name, c.phone, c.price_list_id, o.pending_articles,
-        to_char(l.last_date, 'YYYY-MM-DD') as last_date
-      from owed o
-      join customers c on c.id = o.customer_id
-      join last_movement l on l.customer_id = o.customer_id
-      where l.last_date <= ${limit}::date
-      order by l.last_date, c.id
-      limit ${CANDIDATES_PER_KIND}`,
+      select c.id as customer_id, c.legal_name, c.phone, c.price_list_id, a.pending_articles,
+        a.last_date
+      from activity a
+      join customers c on c.id = a.customer_id
+      where a.last_date::date <= ${limit}::date and ${notAmong(sql`c.id`, generic)}
+      order by a.last_date, c.id
+      limit ${CANDIDATES_PER_KIND + 1}`,
   );
+  const { rows: kept, truncated } = capped(rows);
   const valuations = await valueAtTodaysPrice(
     db,
-    rows.map((row) => ({
+    kept.map((row) => ({
       customerId: Number(row.customer_id),
       priceListId: row.price_list_id === null ? null : Number(row.price_list_id),
     })),
   );
-  return rows.map((row) => {
+  const candidates: TodayCandidate[] = kept.map((row) => {
     const customerId = Number(row.customer_id);
     return {
       kind: "idle_stockpile",
@@ -273,17 +345,20 @@ async function idleStockpiles(db: Db, today: string): Promise<TodayCandidate[]> 
       days: isoDateDiffInDays(row.last_date, today),
     };
   });
+  return { candidates, truncated };
 }
 
 /**
- * Active customers with at least `COOLING_MIN_INVOICES` authorized invoices in the
- * `COOLING_LOOKBACK_DAYS` before the last `COOLING_QUIET_DAYS`, and none since. Biggest buyers
- * first (total of those invoices); the amount at stake is their average ticket.
+ * Active customers with at least `COOLING_MIN_INVOICES` purchases in the `COOLING_LOOKBACK_DAYS`
+ * before the last `COOLING_QUIET_DAYS`, and no activity since. A purchase is an authorized
+ * invoice not fully cancelled by authorized credit notes (`creditedSql`), counted net of them.
+ * Activity is ANY document of the customer in the quiet window that is not a draft and not
+ * voided (invoice also pending CAE, delivery note, stockpile delivery, quote, receipt, credit
+ * note): they still come in. Biggest buyers first; the amount at stake is their average ticket.
  */
-async function coolingCustomers(db: Db, today: string): Promise<TodayCandidate[]> {
+async function coolingCustomers(db: Db, today: string, generic: readonly number[]): Promise<RuleResult> {
   const quietFrom = addDaysToIsoDate(today, -COOLING_QUIET_DAYS);
   const lookbackFrom = addDaysToIsoDate(today, -(COOLING_QUIET_DAYS + COOLING_LOOKBACK_DAYS));
-  const inWindow = sql`d.date < ${quietFrom}::date`;
   const rows = await rowsOf<{
     customer_id: number;
     legal_name: string;
@@ -293,20 +368,33 @@ async function coolingCustomers(db: Db, today: string): Promise<TodayCandidate[]
     last_date: string;
   }>(
     db,
-    sql`select c.id as customer_id, c.legal_name, c.phone,
-        (count(*) filter (where ${inWindow}))::int as invoices,
-        coalesce(sum(d.total) filter (where ${inWindow}), 0)::numeric(18, 2)::text as total,
-        to_char(max(d.date), 'YYYY-MM-DD') as last_date
-      from documents d join customers c on c.id = d.customer_id
-      where d.type = 'invoice' and d.status = 'authorized' and c.active
-        and d.date >= ${lookbackFrom}::date
-      group by c.id, c.legal_name, c.phone
-      having count(*) filter (where d.date >= ${quietFrom}::date) = 0
-        and count(*) filter (where ${inWindow}) >= ${COOLING_MIN_INVOICES}
-      order by sum(d.total) filter (where ${inWindow}) desc, c.id
-      limit ${CANDIDATES_PER_KIND}`,
+    // `creditedSql` reads the outer row as "documents": no alias in the first CTE.
+    sql`with purchases as (
+        select documents.customer_id, documents.date,
+          documents.total - ${creditedSql}::numeric as net
+        from documents
+        where documents.type = 'invoice' and documents.status = 'authorized'
+          and documents.date >= ${lookbackFrom}::date and documents.date < ${quietFrom}::date
+      ), bought as (
+        select customer_id, count(*)::int as invoices, sum(net) as total, max(date) as last_date
+        from purchases where net > 0
+        group by customer_id
+      )
+      select c.id as customer_id, c.legal_name, c.phone, b.invoices,
+        b.total::numeric(18, 2)::text as total, to_char(b.last_date, 'YYYY-MM-DD') as last_date
+      from bought b join customers c on c.id = b.customer_id
+      where c.active and b.invoices >= ${COOLING_MIN_INVOICES}
+        and ${notAmong(sql`c.id`, generic)}
+        and not exists (
+          select 1 from documents a
+          where a.customer_id = c.id and a.status not in ('draft', 'voided')
+            and a.date >= ${quietFrom}::date
+        )
+      order by b.total desc, c.id
+      limit ${CANDIDATES_PER_KIND + 1}`,
   );
-  return rows.map((row) => {
+  const { rows: kept, truncated } = capped(rows);
+  const candidates: TodayCandidate[] = kept.map((row) => {
     const customerId = Number(row.customer_id);
     return {
       kind: "cooling_customer",
@@ -322,4 +410,5 @@ async function coolingCustomers(db: Db, today: string): Promise<TodayCandidate[]
       days: isoDateDiffInDays(row.last_date, today),
     };
   });
+  return { candidates, truncated };
 }

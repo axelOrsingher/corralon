@@ -1,4 +1,5 @@
 import { canAccessArea } from "./access";
+import { addDaysToIsoDate } from "./reports";
 import type { DocumentStatus, DocumentType, UserRole } from "./types";
 
 /**
@@ -8,6 +9,20 @@ import type { DocumentStatus, DocumentType, UserRole } from "./types";
 
 /** Days a quote's prices are valid, printed on the quote and said in its WhatsApp message. */
 export const QUOTE_VALIDITY_DAYS = 7;
+
+/**
+ * Last day a quote's prices hold: the quote's date + `QUOTE_VALIDITY_DAYS`, that day included
+ * (a quote of the 1st is valid through the 8th and expired from the 9th; DECISIONES 94).
+ * `YYYY-MM-DD` in, `YYYY-MM-DD` out.
+ */
+export function quoteValidUntil(quoteDate: string): string {
+  return addDaysToIsoDate(quoteDate, QUOTE_VALIDITY_DAYS);
+}
+
+/** A quote is expired from the day after `quoteValidUntil`. */
+export function isQuoteExpired(quoteDate: string, today: string): boolean {
+  return today > quoteValidUntil(quoteDate);
+}
 
 export const PDF_DOCUMENT_TYPES = ["quote", "delivery_note", "invoice", "credit_note"] as const;
 export type PdfDocumentType = (typeof PDF_DOCUMENT_TYPES)[number];

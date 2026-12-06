@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  QUOTE_VALIDITY_DAYS,
   canSeeDocumentPdf,
   documentPdfPath,
   isDemoAuthorization,
+  isQuoteExpired,
   pdfUnavailableReason,
+  quoteValidUntil,
 } from "./document-pdf";
 import { DOCUMENT_TYPES, type DocumentType, USER_ROLES, type UserRole } from "./types";
 
@@ -78,5 +81,19 @@ describe("isDemoAuthorization", () => {
 describe("documentPdfPath", () => {
   it("points at the PDF route", () => {
     expect(documentPdfPath(42)).toBe("/documentos/42/pdf");
+  });
+});
+
+describe("quote validity", () => {
+  it("holds the prices QUOTE_VALIDITY_DAYS days after the quote's date, that day included", () => {
+    expect(QUOTE_VALIDITY_DAYS).toBe(7);
+    expect(quoteValidUntil("2026-12-01")).toBe("2026-12-08");
+    expect(quoteValidUntil("2026-12-28")).toBe("2027-01-04");
+  });
+
+  it("is expired from the day after", () => {
+    expect(isQuoteExpired("2026-12-01", "2026-12-01")).toBe(false);
+    expect(isQuoteExpired("2026-12-01", "2026-12-08")).toBe(false);
+    expect(isQuoteExpired("2026-12-01", "2026-12-09")).toBe(true);
   });
 });

@@ -64,7 +64,8 @@ export interface InboxSelection<T extends InboxEntry> {
 /**
  * What the inbox shows, in order: invoices without CAE first (a fiscal problem), then by money
  * at stake (biggest first), then the proposals without amount; within the same amount, kind
- * order and key keep it stable. Dismissed keys are left out before the limits apply, so a
+ * order, and within the same kind the order the candidates came in (each rule ranks its own:
+ * shortages by `compareShortages`). Dismissed keys are left out before the limits apply, so a
  * dismissed proposal makes room for the next one.
  */
 export function selectInboxEntries<T extends InboxEntry>(
@@ -104,9 +105,33 @@ function compareEntries(a: InboxEntry, b: InboxEntry): number {
   } else if (a.amount !== b.amount) {
     return a.amount === null ? 1 : -1;
   }
-  const byKind = KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind);
-  if (byKind !== 0) return byKind;
-  return a.key < b.key ? -1 : a.key > b.key ? 1 : 0;
+  // Array#sort is stable: equal entries keep the rule's own ranking.
+  return KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind);
+}
+
+/** What `compareShortages` needs of an article we cannot cover (quantities as decimal strings). */
+export interface ShortageRank {
+  /** What we owe in stockpiles (> 0). */
+  pending: string;
+  /** pending − stock, > 0. */
+  shortage: string;
+  /** Customers we owe the article to. */
+  customers: number;
+  /** Tie-break. */
+  code: string;
+}
+
+/**
+ * Order of the stockpile shortages, independent of the unit (100 ladrillos are not "more" than
+ * 5 m³ of sand): the share of what we owe that the stock does not cover (all of it first), then
+ * the customers affected, then the code.
+ */
+export function compareShortages(a: ShortageRank, b: ShortageRank): number {
+  const share = (row: ShortageRank) => toDecimal(row.shortage).dividedBy(toDecimal(row.pending));
+  const byShare = share(b).comparedTo(share(a));
+  if (byShare !== 0) return byShare;
+  if (a.customers !== b.customers) return b.customers - a.customers;
+  return a.code < b.code ? -1 : a.code > b.code ? 1 : 0;
 }
 
 /** Key of the browser storage that remembers the day's dismissals. */

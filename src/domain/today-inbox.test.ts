@@ -4,6 +4,8 @@ import {
   INBOX_KIND_LIMITS,
   INBOX_LIMIT,
   type InboxEntry,
+  type ShortageRank,
+  compareShortages,
   dismissedStorageKey,
   parseDismissed,
   selectInboxEntries,
@@ -58,13 +60,21 @@ describe("selectInboxEntries", () => {
     expect(after.hidden).toBe(1);
   });
 
-  it("is stable for equal amounts", () => {
+  it("orders equal amounts by kind and keeps each rule's own order within a kind", () => {
     const { shown } = selectInboxEntries([
       entry("cooling_customer", "b", "10"),
       entry("idle_stockpile", "a", "10"),
       entry("cooling_customer", "a", "10"),
+      entry("stockpile_shortage", "z", null),
+      entry("stockpile_shortage", "a", null),
     ]);
-    expect(shown.map((item) => item.key)).toEqual(["idle_stockpile:a", "cooling_customer:a", "cooling_customer:b"]);
+    expect(shown.map((item) => item.key)).toEqual([
+      "idle_stockpile:a",
+      "cooling_customer:b",
+      "cooling_customer:a",
+      "stockpile_shortage:z",
+      "stockpile_shortage:a",
+    ]);
   });
 
   it("returns nothing for nothing", () => {
@@ -82,5 +92,25 @@ describe("dismissed storage", () => {
     expect(parseDismissed(null)).toEqual(new Set());
     expect(parseDismissed("{")).toEqual(new Set());
     expect(parseDismissed('{"a":1}')).toEqual(new Set());
+  });
+});
+
+describe("compareShortages", () => {
+  const row = (code: string, pending: string, shortage: string, customers = 1): ShortageRank => ({
+    code,
+    pending,
+    shortage,
+    customers,
+  });
+
+  it("ranks by the share not covered, not by the raw quantity of different units", () => {
+    const bricks = row("LAD", "1000", "100"); // 10 % missing
+    const sand = row("ARE", "5", "5"); // all of it missing
+    expect([bricks, sand].sort(compareShortages).map((item) => item.code)).toEqual(["ARE", "LAD"]);
+  });
+
+  it("breaks ties by customers affected, then by code", () => {
+    const sorted = [row("B", "10", "5", 1), row("C", "4", "2", 3), row("A", "2", "1", 1)].sort(compareShortages);
+    expect(sorted.map((item) => item.code)).toEqual(["C", "A", "B"]);
   });
 });

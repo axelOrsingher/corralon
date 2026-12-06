@@ -6,13 +6,13 @@ Para completar juntos. Cada idea: problema que resuelve · cómo · prioridad.
 
 ## Asistente proactivo (agente de chat + bandeja "Hoy")
 
-Idea del 2026-12-05. **No está en el alcance del MVP** y se valida en el relevamiento (ver `PREGUNTAS-CLIENTE.md`, sección "Asistente y mensajes"). Los costos son estimaciones con precios de diciembre 2026 y supuestos de volumen sin confirmar.
+Idea del 2026-12-05. **El asistente (chat, comandos, redacción con IA, notas y rutinas) no está en el alcance del MVP** y se valida en el relevamiento (ver `PREGUNTAS-CLIENTE.md`, sección "Asistente y mensajes"). **La bandeja "Hoy" por reglas fijas, sin IA, se hizo por adelantado como pieza de la demo** y ya es la pantalla de inicio del mostrador y de administración (`DECISIONES.md` 94). Los costos son estimaciones con precios de diciembre 2026 y supuestos de volumen sin confirmar.
 
 **Problema que resuelve:** Ábaco muestra datos y el usuario tiene que ir a buscarlos. La idea es que el sistema traiga el trabajo ya armado: qué reclamar, qué actualizar, qué pedir, con el mensaje o el comprobante en borrador.
 
 **Prioridad:** alta como diferenciador, después del relevamiento y de cerrar el MVP.
 
-**Hecho para la demo (2026-12-05):** la bandeja "Hoy" sin IA, con reglas fijas, WhatsApp por link y descartes guardados en el navegador (`DECISIONES.md` 94). Falta: chat, notas por cliente, aprender por descarte, aumento de proveedor contra presupuestos abiertos, stock que se termina, cierre del día y redacción con IA.
+**Hecho para la demo (2026-12-05, ajustado el 2026-12-06):** la bandeja "Hoy" sin IA, con reglas fijas, WhatsApp por link y descartes guardados en el navegador (`DECISIONES.md` 94). Falta: chat, notas por cliente, aprender por descarte, aumento de proveedor contra presupuestos abiertos, stock que se termina, cierre del día y redacción con IA.
 
 ### Cómo
 
