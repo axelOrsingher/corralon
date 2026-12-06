@@ -41,6 +41,14 @@
 - En el reporte de deudores, la deuda que traigamos como saldo inicial (sin factura) hoy aparece aparte como "deuda sin comprobante", sin antigüedad: no cae en las columnas 61–90 ni +90 días. ¿Les sirve así o quieren que se envejezca por la fecha en que se cargó (o por una fecha que nos pasen de Ábaco)? (DECISIONES 86.)
 - ¿Registran cobros con fecha atrasada? El sistema permite hasta 30 días atrás y nunca una fecha futura (un cheque diferido se registra el día que lo reciben). ¿Les alcanza?
 
+## Asistente y mensajes (idea, ver `IDEAS.md`)
+- ¿Hoy le escriben a los clientes por WhatsApp? ¿Desde qué número (el del local, celulares personales)? ¿Cuántos mensajes por semana, más o menos?
+- ¿Reclaman deudas por WhatsApp, por teléfono o en persona? ¿Quién lo hace y cada cuánto?
+- ¿Hacen seguimiento de los presupuestos que no se cerraron?
+- ¿Qué miran primero cuando abren el sistema a la mañana? ¿Qué les gustaría que les avise solo?
+- ¿Aceptarían que algún mensaje salga automático (ej. recordatorio de deuda), o quieren aprobar cada uno?
+- ¿Dónde anotan hoy las cosas de cada cliente ("paga los viernes", "no fiarle más de tanto")?
+
 ## Migración
 - ¿Ábaco les deja exportar artículos, clientes, saldos y acopios? ¿En qué formato?
 - ¿Hasta qué fecha tienen contrato / cuándo podrían darlo de baja?

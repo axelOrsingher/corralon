@@ -2186,6 +2186,79 @@ export const es = {
       noDocument: "Sin comprobante",
     },
   },
+  /** The "Hoy" inbox (DECISIONES 94): proposals by fixed rules, no AI. */
+  today: {
+    title: "Hoy",
+    subtitle: "Lo que conviene resolver hoy, con lo de más plata en juego primero. Nada se envía solo.",
+    empty: "No hay nada pendiente para hoy.",
+    allDismissed: "Ya resolviste o descartaste todo lo de hoy.",
+    restore: "Volver a mostrar lo descartado",
+    moreOne: "Queda 1 propuesta más para cuando resuelvas alguna de estas.",
+    moreMany: "Quedan {count} propuestas más para cuando resuelvas alguna de estas.",
+    dismiss: "Descartar",
+    dismissLabel: "Descartar: {title}",
+    dismissed: "Propuesta descartada.",
+    done: "Marcada como hecha.",
+    undo: "Deshacer",
+    whatsapp: "Mandar WhatsApp",
+    kinds: {
+      pending_cae: "Facturación",
+      overdue_debt: "Cobranza",
+      stale_quote: "Presupuesto",
+      stockpile_shortage: "Stock",
+      idle_stockpile: "Acopio",
+      cooling_customer: "Cliente",
+    },
+    items: {
+      pending_cae: {
+        titleOne: "1 comprobante sin CAE",
+        titleMany: "{count} comprobantes sin CAE",
+        detail: "ARCA todavía no los autorizó. Reintentá antes de entregárselos al cliente.",
+        action: "Ver y reintentar",
+      },
+      overdue_debt: {
+        title: "{name} debe {amount}",
+        detail: "La factura impaga más vieja tiene {days} días. Último cobro: {lastPayment}.",
+        noPayment: "nunca",
+        action: "Ver cuenta",
+      },
+      stale_quote: {
+        title: "{name} no respondió el presupuesto",
+        detail: "{document} del {date} por {amount}, hace {days} días.",
+        action: "Ver presupuesto",
+      },
+      stockpile_shortage: {
+        title: "No alcanza el stock de {description}",
+        detail: "Debemos {pending} {unit} en acopios a {customers} y hay {stock} en stock. Faltan {shortage} {unit}.",
+        customersOne: "1 cliente",
+        customersMany: "{count} clientes",
+        action: "Ver acopios",
+      },
+      idle_stockpile: {
+        title: "{name} tiene un acopio sin retirar",
+        detail: "{articles} pendientes, sin movimientos hace {days} días. A precio de hoy son {amount}.",
+        articlesOne: "1 artículo",
+        articlesMany: "{count} artículos",
+        action: "Ver acopio",
+      },
+      cooling_customer: {
+        title: "{name} dejó de comprar",
+        detail: "Compró {count} veces por {amount} y la última fue hace {days} días.",
+        action: "Ver cliente",
+      },
+    },
+    /** WhatsApp messages: between the usual greeting and signature (`whatsapp.messages`). */
+    messages: {
+      overdue_debt:
+        "Te escribimos para recordarte que tenés un saldo de {amount} en tu cuenta corriente, con facturas desde el {date}. ¿Cuándo podés pasar a regularizarlo?",
+      stale_quote:
+        "Te escribimos por el presupuesto que te pasamos el {date} por {amount}. ¿Pudiste verlo? Si querés lo ajustamos o te reservamos la mercadería.",
+      idle_stockpile:
+        "Te recordamos que tenés materiales acopiados con nosotros. Cuando quieras coordinamos la entrega o el retiro.",
+      cooling_customer:
+        "Hace unas semanas que no te vemos por el corralón. ¿Estás con alguna obra? Si necesitás un presupuesto, avisanos y te lo armamos.",
+    },
+  },
   reports: {
     title: "Reportes",
     subtitle: "Ventas por período y deudores.",

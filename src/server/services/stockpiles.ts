@@ -165,8 +165,11 @@ export async function listCustomersWithStockpile(
   };
 }
 
-/** Pending × today's price of the customer's list × (1 + VAT), per customer. */
-async function valueAtTodaysPrice(
+/**
+ * Pending × today's price of the customer's list × (1 + VAT), per customer. Also used by the
+ * "Hoy" inbox (./today.ts) to value an idle stockpile.
+ */
+export async function valueAtTodaysPrice(
   db: Db,
   rows: readonly { customerId: number; priceListId: number | null }[],
 ): Promise<Map<number, { valuation: string; unpriced: number }>> {
